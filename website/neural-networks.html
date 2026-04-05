@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>Neural Networks - The Brain-Inspired Powerhouse</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #060918;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    font-family: 'Inter', sans-serif;
+    color: #e8eaf6;
+    position: relative;
+  }
+  canvas#bgCanvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 1920px;
+    height: 1080px;
+    z-index: 0;
+  }
+  canvas#mainCanvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 1920px;
+    height: 1080px;
+    z-index: 1;
+  }
+  #overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 1920px;
+    height: 1080px;
+    z-index: 2;
+    pointer-events: none;
+  }
+  .back-btn {
+    position: absolute;
+    top: 24px; left: 32px;
+    z-index: 10;
+    font-family: 'Inter', sans-serif;
+    font-size: 18px;
+    font-weight: 600;
+    color: #8892b0;
+    text-decoration: none;
+    padding: 10px 22px;
+    border: 1px solid #1e2a4a;
+    border-radius: 8px;
+    background: rgba(6,9,24,0.7);
+    backdrop-filter: blur(8px);
+    transition: all 0.3s;
+    pointer-events: all;
+  }
+  .back-btn:hover {
+    color: #ff4466;
+    border-color: #ff4466;
+    box-shadow: 0 0 20px rgba(255,68,102,0.3);
+  }
+  #sectionLabel {
+    position: absolute;
+    bottom: 36px;
+    right: 48px;
+    z-index: 10;
+    font-family: 'Inter', sans-serif;
+    font-size: 15px;
+    font-weight: 400;
+    color: #4a5580;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  #progressBar {
+    position: absolute;
+    bottom: 0; left: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #ff4466, #00d4ff, #ffd54f);
+    z-index: 10;
+    transition: width 0.5s ease;
+  }
+</style>
+</head>
+<body>
+<a href="index.html" class="back-btn">&#8592; Back</a>
+<div id="sectionLabel"></div>
+<div id="progressBar" style="width:0%"></div>
+<canvas id="bgCanvas" width="1920" height="1080"></canvas>
+<canvas id="mainCanvas" width="1920" height="1080"></canvas>
+
+<script>
+// ============================================================
+// NEURAL NETWORKS - LEGENDARY ANIMATED EXPLAINER
+// ============================================================
+
+const bgCanvas = document.getElementById('bgCanvas');
+const bgCtx = bgCanvas.getContext('2d');
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const sectionLabel = document.getElementById('sectionLabel');
+const progressBar = document.getElementById('progressBar');
+
+const W = 1920, H = 1080;
+const PRIMARY = '#ff4466';
+const SECONDARY = '#00d4ff';
+const TERTIARY = '#ffd54f';
+const BG = '#060918';
+const WHITE = '#e8eaf6';
+const GRAY = '#8892b0';
+const DIM = '#4a5580';
+
+// ============================================================
+// UTILITY FUNCTIONS
+// ============================================================
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+function easeInOut(t) { return t < 0.5 ? 2*t*t : -1+(4-2*t)*t; }
+function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+function easeIn(t) { return t * t * t; }
+function easeOutElastic(t) {
+  if (t === 0 || t === 1) return t;
+  return Math.pow(2, -10 * t) * Math.sin((t - 0.075) * (2 * Math.PI) / 0.3) + 1;
+}
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return {r,g,b};
+}
+function rgbStr(r,g,b,a=1) { return `rgba(${r|0},${g|0},${b|0},${a})`; }
+function lerpColor(c1, c2, t) {
+  const a = hexToRgb(c1), b = hexToRgb(c2);
+  return rgbStr(lerp(a.r,b.r,t), lerp(a.g,b.g,t), lerp(a.b,b.b,t));
+}
+
+// ============================================================
+// PARTICLE BACKGROUND
+// ============================================================
+class Particle {
+  constructor() { this.reset(); }
+  reset() {
+    this.x = Math.random() * W;
+    this.y = Math.random() * H;
+    this.vx = (Math.random() - 0.5) * 0.3;
+    this.vy = (Math.random() - 0.5) * 0.3;
+    this.radius = Math.random() * 1.5 + 0.3;
+    this.alpha = Math.random() * 0.3 + 0.05;
+    this.pulse = Math.random() * Math.PI * 2;
+  }
+  update(dt) {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.pulse += 0.01;
+    if (this.x < -10 || this.x > W+10 || this.y < -10 || this.y > H+10) this.reset();
+  }
+  draw(ctx) {
+    const a = this.alpha * (0.6 + 0.4 * Math.sin(this.pulse));
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+    ctx.fillStyle = rgbStr(100, 140, 220, a);
+    ctx.fill();
+  }
+}
+
+const particles = [];
+for (let i = 0; i < 200; i++) particles.push(new Particle());
+
+function drawParticles() {
+  bgCtx.clearRect(0, 0, W, H);
+  // Gradient background
+  const grad = bgCtx.createRadialGradient(W/2, H/2, 0, W/2, H/2, 900);
+  grad.addColorStop(0, '#0d1230');
+  grad.addColorStop(1, '#060918');
+  bgCtx.fillStyle = grad;
+  bgCtx.fillRect(0, 0, W, H);
+
+  particles.forEach(p => { p.update(); p.draw(bgCtx); });
+
+  // Subtle grid
+  bgCtx.strokeStyle = 'rgba(30,42,74,0.15)';
+  bgCtx.lineWidth = 0.5;
+  for (let x = 0; x < W; x += 80) {
+    bgCtx.beginPath(); bgCtx.moveTo(x,0); bgCtx.lineTo(x,H); bgCtx.stroke();
+  }
+  for (let y = 0; y < H; y += 80) {
+    bgCtx.beginPath(); bgCtx.moveTo(0,y); bgCtx.lineTo(W,y); bgCtx.stroke();
+  }
+}
+
+// ============================================================
+// GLOW HELPERS
+// ============================================================
+function drawGlowCircle(ctx, x, y, r, color, alpha=1, glowSize=20) {
+  const rgb = hexToRgb(color);
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, r + glowSize);
+  grad.addColorStop(0, rgbStr(rgb.r, rgb.g, rgb.b, 0.9*alpha));
+  grad.addColorStop(0.5, rgbStr(rgb.r, rgb.g, rgb.b, 0.3*alpha));
+  grad.addColorStop(1, rgbStr(rgb.r, rgb.g, rgb.b, 0));
+  ctx.beginPath();
+  ctx.arc(x, y, r + glowSize, 0, Math.PI*2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI*2);
+  ctx.fillStyle = rgbStr(rgb.r, rgb.g, rgb.b, 0.9*alpha);
+  ctx.fill();
+
+  // White core
+  const inner = ctx.createRadialGradient(x, y, 0, x, y, r*0.6);
+  inner.addColorStop(0, rgbStr(255,255,255, 0.5*alpha));
+  inner.addColorStop(1, rgbStr(255,255,255, 0));
+  ctx.beginPath();
+  ctx.arc(x, y, r*0.6, 0, Math.PI*2);
+  ctx.fillStyle = inner;
+  ctx.fill();
+}
+
+function drawGlowLine(ctx, x1, y1, x2, y2, color, width=2, alpha=1) {
+  const rgb = hexToRgb(color);
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 15;
+  ctx.strokeStyle = rgbStr(rgb.r, rgb.g, rgb.b, alpha);
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function drawGlowText(ctx, text, x, y, font, color, alpha=1, glowAmount=20) {
+  const rgb = hexToRgb(color);
+  ctx.save();
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = glowAmount;
+  ctx.fillStyle = rgbStr(rgb.r, rgb.g, rgb.b, alpha);
+  ctx.fillText(text, x, y);
+  ctx.shadowBlur = glowAmount * 0.6;
+  ctx.fillText(text, x, y);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = rgbStr(rgb.r, rgb.g, rgb.b, alpha);
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+// ============================================================
+// ANIMATION TIMELINE
+// ============================================================
+// Section timing (seconds)
+const SECTIONS = [
+  { name: 'TITLE',            start: 0,   dur: 5   },
+  { name: 'SINGLE NEURON',    start: 5,   dur: 8   },
+  { name: 'ACTIVATION',       start: 13,  dur: 7   },
+  { name: 'ARCHITECTURE',     start: 20,  dur: 8   },
+  { name: 'FORWARD PROP',     start: 28,  dur: 7   },
+  { name: 'BACKPROPAGATION',  start: 35,  dur: 7   },
+  { name: 'LEARNING LOOP',    start: 42,  dur: 8   },
+];
+const TOTAL_DUR = 50; // seconds before loop
+
+let globalTime = 0;
+let lastTimestamp = 0;
+
+function sectionProgress(sectionIndex) {
+  const s = SECTIONS[sectionIndex];
+  return clamp((globalTime - s.start) / s.dur, 0, 1);
+}
+
+// ============================================================
+// SECTION 1: TITLE ENTRANCE
+// ============================================================
+function drawTitle(t) {
+  const p = sectionProgress(0);
+  if (p <= 0) return;
+
+  // Fade out at end
+  const fadeOut = p > 0.85 ? 1 - (p - 0.85) / 0.15 : 1;
+  const alpha = fadeOut;
+
+  // Title scales in with elastic
+  const titleP = clamp(p / 0.5, 0, 1);
+  const scale = easeOutElastic(titleP);
+  const titleAlpha = alpha * clamp(titleP * 3, 0, 1);
+
+  ctx.save();
+  ctx.translate(W/2, H/2 - 60);
+  ctx.scale(scale, scale);
+
+  // Multiple glow layers for the title
+  const glowPulse = 0.7 + 0.3 * Math.sin(globalTime * 3);
+  ctx.shadowColor = PRIMARY;
+  ctx.shadowBlur = 60 * glowPulse;
+  ctx.font = '900 110px Orbitron';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = rgbStr(255, 68, 102, titleAlpha);
+  ctx.fillText('Neural Networks', 0, 0);
+  ctx.shadowBlur = 30 * glowPulse;
+  ctx.fillText('Neural Networks', 0, 0);
+  ctx.shadowBlur = 0;
+
+  // White overlay for brightness
+  ctx.fillStyle = rgbStr(255, 220, 230, titleAlpha * 0.4);
+  ctx.fillText('Neural Networks', 0, 0);
+
+  ctx.restore();
+
+  // Subtitle
+  const subP = clamp((p - 0.3) / 0.3, 0, 1);
+  const subAlpha = easeOut(subP) * alpha;
+  if (subAlpha > 0) {
+    ctx.save();
+    ctx.font = '300 36px Inter';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = rgbStr(0, 212, 255, subAlpha);
+    ctx.shadowColor = SECONDARY;
+    ctx.shadowBlur = 20;
+    ctx.fillText('The Brain-Inspired Powerhouse', W/2, H/2 + 60);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  // Decorative lines expanding from center
+  const lineP = clamp((p - 0.2) / 0.4, 0, 1);
+  const lineW = easeOut(lineP) * 400;
+  if (lineW > 0) {
+    const lineAlpha = alpha * 0.6;
+    const grad = ctx.createLinearGradient(W/2 - lineW, 0, W/2 + lineW, 0);
+    grad.addColorStop(0, rgbStr(255,68,102,0));
+    grad.addColorStop(0.3, rgbStr(255,68,102, lineAlpha));
+    grad.addColorStop(0.5, rgbStr(255,200,100, lineAlpha));
+    grad.addColorStop(0.7, rgbStr(255,68,102, lineAlpha));
+    grad.addColorStop(1, rgbStr(255,68,102,0));
+    ctx.fillStyle = grad;
+    ctx.fillRect(W/2 - lineW, H/2 + 110, lineW*2, 2);
+  }
+
+  // Flying particles around title
+  if (titleAlpha > 0.3) {
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2 + globalTime * 0.5;
+      const rx = 450 + 30 * Math.sin(globalTime * 2 + i);
+      const ry = 120 + 20 * Math.cos(globalTime * 1.5 + i);
+      const px = W/2 + Math.cos(angle) * rx;
+      const py = H/2 - 40 + Math.sin(angle) * ry;
+      const pAlpha = titleAlpha * (0.3 + 0.3 * Math.sin(globalTime * 4 + i * 2));
+      drawGlowCircle(ctx, px, py, 2, i%2===0 ? PRIMARY : SECONDARY, pAlpha, 8);
+    }
+  }
+}
+
+// ============================================================
+// SECTION 2: SINGLE NEURON
+// ============================================================
+function drawSingleNeuron(t) {
+  const p = sectionProgress(1);
+  if (p <= 0) return;
+
+  const fadeIn = clamp(p / 0.15, 0, 1);
+  const fadeOut = p > 0.85 ? 1 - (p - 0.85) / 0.15 : 1;
+  const alpha = fadeIn * fadeOut;
+  if (alpha <= 0) return;
+
+  const cx = W/2, cy = H/2;
+
+  // Section title
+  const titleA = alpha * easeOut(clamp(p / 0.2, 0, 1));
+  drawGlowText(ctx, 'The Neuron', cx, 80, '700 48px Orbitron', SECONDARY, titleA, 25);
+
+  // Neuron body - large circle in center
+  const neuronR = 55;
+  const bodyP = clamp((p - 0.05) / 0.2, 0, 1);
+  const bodyScale = easeOutElastic(bodyP);
+
+  // Sigma symbol inside
+  const neuronAlpha = alpha * clamp(bodyP * 2, 0, 1);
+
+  // Input nodes (left side)
+  const inputs = [
+    { x: cx - 380, y: cy - 160, label: 'x\u2081', weight: 'w\u2081', color: SECONDARY },
+    { x: cx - 380, y: cy,       label: 'x\u2082', weight: 'w\u2082', color: SECONDARY },
+    { x: cx - 380, y: cy + 160, label: 'x\u2083', weight: 'w\u2083', color: SECONDARY },
+  ];
+
+  // Draw input nodes
+  const inputP = clamp((p - 0.1) / 0.2, 0, 1);
+  inputs.forEach((inp, i) => {
+    const ip = clamp((inputP - i * 0.1) / 0.3, 0, 1);
+    const ia = alpha * easeOut(ip);
+    if (ia <= 0) return;
+
+    drawGlowCircle(ctx, inp.x, inp.y, 18, inp.color, ia, 12);
+    drawGlowText(ctx, inp.label, inp.x, inp.y, '600 20px Inter', WHITE, ia, 5);
+
+    // Weight labels on connections
+    const wx = (inp.x + cx - 60) / 2;
+    const wy = (inp.y + cy) / 2 - 18;
+    drawGlowText(ctx, inp.weight, wx, wy, '600 18px Inter', TERTIARY, ia * 0.9, 8);
+
+    // Connection lines
+    drawGlowLine(ctx, inp.x + 20, inp.y, cx - neuronR * bodyScale - 10, cy, SECONDARY, 1.5, ia * 0.5);
+  });
+
+  // Animate signals flowing along connections
+  const signalP = clamp((p - 0.35) / 0.55, 0, 1);
+  if (signalP > 0) {
+    inputs.forEach((inp, i) => {
+      const sp = (signalP * 3 + i * 0.15) % 1;
+      const sx = lerp(inp.x + 20, cx - neuronR, sp);
+      const sy = lerp(inp.y, cy, sp);
+      const sa = alpha * (1 - Math.abs(sp - 0.5) * 2) * 0.9;
+      drawGlowCircle(ctx, sx, sy, 5, TERTIARY, sa, 15);
+    });
+  }
+
+  // Neuron body
+  if (bodyScale > 0) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(bodyScale, bodyScale);
+
+    // Outer glow
+    const pulse = 0.8 + 0.2 * Math.sin(globalTime * 3);
+    const grad = ctx.createRadialGradient(0, 0, neuronR * 0.3, 0, 0, neuronR + 25);
+    grad.addColorStop(0, rgbStr(255, 68, 102, 0.4 * neuronAlpha * pulse));
+    grad.addColorStop(0.6, rgbStr(255, 68, 102, 0.15 * neuronAlpha));
+    grad.addColorStop(1, rgbStr(255, 68, 102, 0));
+    ctx.beginPath();
+    ctx.arc(0, 0, neuronR + 25, 0, Math.PI*2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Main circle
+    ctx.beginPath();
+    ctx.arc(0, 0, neuronR, 0, Math.PI*2);
+    ctx.fillStyle = rgbStr(20, 10, 40, neuronAlpha * 0.9);
+    ctx.strokeStyle = rgbStr(255, 68, 102, neuronAlpha);
+    ctx.lineWidth = 2.5;
+    ctx.fill();
+    ctx.stroke();
+
+    // Sigma symbol
+    ctx.font = '700 44px Inter';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = rgbStr(255, 68, 102, neuronAlpha);
+    ctx.shadowColor = PRIMARY;
+    ctx.shadowBlur = 15;
+    ctx.fillText('\u03A3', 0, 2);
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+  }
+
+  // Activation function box (right of neuron)
+  const actP = clamp((p - 0.3) / 0.2, 0, 1);
+  const actA = alpha * easeOut(actP);
+  if (actA > 0) {
+    const ax = cx + 180, ay = cy;
+    // Connection from neuron to activation
+    drawGlowLine(ctx, cx + neuronR + 10, cy, ax - 50, ay, PRIMARY, 1.5, actA * 0.6);
+
+    // Box
+    ctx.save();
+    ctx.strokeStyle = rgbStr(255, 213, 79, actA);
+    ctx.lineWidth = 2;
+    ctx.shadowColor = TERTIARY;
+    ctx.shadowBlur = 12;
+    const bw = 100, bh = 60;
+    ctx.strokeRect(ax - bw/2, ay - bh/2, bw, bh);
+    ctx.shadowBlur = 0;
+
+    // Label
+    ctx.font = '600 18px Inter';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = rgbStr(255, 213, 79, actA);
+    ctx.fillText('f(x)', ax, ay);
+    ctx.restore();
+
+    // Label below
+    drawGlowText(ctx, 'Activation', ax, ay + 50, '400 15px Inter', TERTIARY, actA * 0.7, 5);
+  }
+
+  // Output node
+  const outP = clamp((p - 0.4) / 0.2, 0, 1);
+  const outA = alpha * easeOut(outP);
+  if (outA > 0) {
+    const ox = cx + 380, oy = cy;
+    drawGlowLine(ctx, cx + 230, cy, ox - 20, oy, TERTIARY, 1.5, outA * 0.5);
+    drawGlowCircle(ctx, ox, oy, 18, '#66bb6a', outA, 12);
+    drawGlowText(ctx, 'y', ox, oy, '600 20px Inter', WHITE, outA, 5);
+    drawGlowText(ctx, 'output', ox, oy + 40, '400 15px Inter', '#66bb6a', outA * 0.7, 5);
+
+    // Output signal flowing
+    if (signalP > 0.3) {
+      const osp = ((signalP - 0.3) * 2) % 1;
+      const osx = lerp(cx + 230, ox - 20, osp);
+      const osa = alpha * (1 - Math.abs(osp - 0.5) * 2) * 0.8;
+      drawGlowCircle(ctx, osx, cy, 5, '#66bb6a', osa, 12);
+    }
+  }
+
+  // Labels
+  drawGlowText(ctx, 'Inputs', cx - 380, cy - 230, '400 18px Inter', SECONDARY, alpha * 0.7, 5);
+  drawGlowText(ctx, 'Weights', cx - 180, cy - 230, '400 18px Inter', TERTIARY, alpha * 0.7, 5);
+
+  // Formula at bottom
+  const formP = clamp((p - 0.5) / 0.2, 0, 1);
+  const formA = alpha * easeOut(formP);
+  if (formA > 0) {
+    drawGlowText(ctx, 'y = f( w\u2081x\u2081 + w\u2082x\u2082 + w\u2083x\u2083 + b )', cx, H - 120, '600 30px Inter', WHITE, formA, 15);
+  }
+}
+
+// ============================================================
+// SECTION 3: ACTIVATION FUNCTIONS
+// ============================================================
+function drawActivation(t) {
+  const p = sectionProgress(2);
+  if (p <= 0) return;
+
+  const fadeIn = clamp(p / 0.15, 0, 1);
+  const fadeOut = p > 0.85 ? 1 - (p - 0.85) / 0.15 : 1;
+  const alpha = fadeIn * fadeOut;
+  if (alpha <= 0) return;
+
+  // Title
+  drawGlowText(ctx, 'Activation Functions', W/2, 80, '700 48px Orbitron', TERTIARY, alpha * easeOut(clamp(p/0.2,0,1)), 25);
+  drawGlowText(ctx, 'Introducing Non-Linearity', W/2, 130, '300 24px Inter', GRAY, alpha * easeOut(clamp((p-0.1)/0.2,0,1)), 8);
+
+  const drawP = clamp((p - 0.15) / 0.6, 0, 1); // How much of the curve to draw
+
+  // ReLU (left side)
+  const reluCx = W/2 - 280, reluCy = H/2 + 40;
+  const graphW = 320, graphH = 280;
+
+  // Axes
+  ctx.save();
+  ctx.strokeStyle = rgbStr(136, 146, 176, alpha * 0.5);
+  ctx.lineWidth = 1.5;
+  // X axis
+  ctx.beginPath();
+  ctx.moveTo(reluCx - graphW/2, reluCy);
+  ctx.lineTo(reluCx + graphW/2, reluCy);
+  ctx.stroke();
+  // Y axis
+  ctx.beginPath();
+  ctx.moveTo(reluCx, reluCy + graphH/2);
+  ctx.lineTo(reluCx, reluCy - graphH/2);
+  ctx.stroke();
+  ctx.restore();
+
+  // ReLU curve
+  if (drawP > 0) {
+    ctx.save();
+    ctx.strokeStyle = rgbStr(255, 68, 102, alpha);
+    ctx.lineWidth = 3;
+    ctx.shadowColor = PRIMARY;
+    ctx.shadowBlur = 15;
+    ctx.beginPath();
+    const steps = Math.floor(drawP * 100);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / 100;
+      const x = (t - 0.5) * graphW;
+      const xVal = (t - 0.5) * 6;
+      const yVal = Math.max(0, xVal);
+      const y = -yVal * (graphH / 6);
+      if (i === 0) ctx.moveTo(reluCx + x, reluCy + y);
+      else ctx.lineTo(reluCx + x, reluCy + y);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  drawGlowText(ctx, 'ReLU', reluCx, reluCy + graphH/2 + 40, '700 32px Orbitron', PRIMARY, alpha, 15);
+  drawGlowText(ctx, 'f(x) = max(0, x)', reluCx, reluCy + graphH/2 + 75, '400 18px Inter', GRAY, alpha * 0.8, 5);
+
+  // Sigmoid (right side)
+  const sigCx = W/2 + 280, sigCy = H/2 + 40;
+
+  // Axes
+  ctx.save();
+  ctx.strokeStyle = rgbStr(136, 146, 176, alpha * 0.5);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(sigCx - graphW/2, sigCy);
+  ctx.lineTo(sigCx + graphW/2, sigCy);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(sigCx, sigCy + graphH/2);
+  ctx.lineTo(sigCx, sigCy - graphH/2);
+  ctx.stroke();
+  ctx.restore();
+
+  // 0 and 1 labels for sigmoid
+  drawGlowText(ctx, '1', sigCx - graphW/2 - 20, sigCy - graphH * 0.35, '400 14px Inter', GRAY, alpha * 0.5, 3);
+  drawGlowText(ctx, '0', sigCx - graphW/2 - 20, sigCy + 5, '400 14px Inter', GRAY, alpha * 0.5, 3);
+
+  // Sigmoid curve
+  if (drawP > 0) {
+    ctx.save();
+    ctx.strokeStyle = rgbStr(0, 212, 255, alpha);
+    ctx.lineWidth = 3;
+    ctx.shadowColor = SECONDARY;
+    ctx.shadowBlur = 15;
+    ctx.beginPath();
+    const steps = Math.floor(drawP * 100);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / 100;
+      const x = (t - 0.5) * graphW;
+      const xVal = (t - 0.5) * 12;
+      const yVal = 1 / (1 + Math.exp(-xVal));
+      const y = -(yVal - 0.5) * graphH * 0.7;
+      if (i === 0) ctx.moveTo(sigCx + x, sigCy + y);
+      else ctx.lineTo(sigCx + x, sigCy + y);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  drawGlowText(ctx, 'Sigmoid', sigCx, sigCy + graphH/2 + 40, '700 32px Orbitron', SECONDARY, alpha, 15);
+  drawGlowText(ctx, '\u03C3(x) = 1 / (1 + e\u207B\u02E3)', sigCx, sigCy + graphH/2 + 75, '400 18px Inter', GRAY, alpha * 0.8, 5);
+
+  // Highlight text
+  const hlP = clamp((p - 0.6) / 0.2, 0, 1);
+  if (hlP > 0) {
+    drawGlowText(ctx, 'Without activation functions, neural networks can only learn linear patterns',
+      W/2, H - 60, '400 20px Inter', TERTIARY, alpha * easeOut(hlP) * 0.9, 10);
+  }
+}
+
+// ============================================================
+// SECTION 4: FULL NETWORK ARCHITECTURE
+// ============================================================
+// Network layout
+const NET_LAYERS = [3, 5, 5, 2];
+const NET_LABELS = ['Input', 'Hidden 1', 'Hidden 2', 'Output'];
+const NET_COLORS = [SECONDARY, PRIMARY, PRIMARY, '#66bb6a'];
+const NET_X_START = 340;
+const NET_X_END = 1580;
+const NET_Y_CENTER = H/2 + 20;
+const NODE_R = 18;
+
+function getNodePos(layer, index) {
+  const count = NET_LAYERS[layer];
+  const xSpacing = (NET_X_END - NET_X_START) / (NET_LAYERS.length - 1);
+  const x = NET_X_START + layer * xSpacing;
+  const totalH = (count - 1) * 90;
+  const y = NET_Y_CENTER - totalH/2 + index * 90;
+  return { x, y };
+}
+
+// Pre-generate random weights for connections
+const weights = [];
+for (let l = 0; l < NET_LAYERS.length - 1; l++) {
+  weights[l] = [];
+  for (let i = 0; i < NET_LAYERS[l]; i++) {
+    weights[l][i] = [];
+    for (let j = 0; j < NET_LAYERS[l+1]; j++) {
+      weights[l][i][j] = Math.random() * 0.8 + 0.2;
+    }
+  }
+}
+
+function drawArchitecture(t) {
+  const p = sectionProgress(3);
+  if (p <= 0) return;
+
+  const fadeIn = clamp(p / 0.12, 0, 1);
+  const fadeOut = p > 0.85 ? 1 - (p - 0.85) / 0.15 : 1;
+  const alpha = fadeIn * fadeOut;
+  if (alpha <= 0) return;
+
+  // Title
+  drawGlowText(ctx, 'Network Architecture', W/2, 65, '700 44px Orbitron', PRIMARY, alpha * easeOut(clamp(p/0.15,0,1)), 20);
+
+  // Build layer by layer
+  for (let l = 0; l < NET_LAYERS.length; l++) {
+    const layerP = clamp((p - 0.08 - l * 0.12) / 0.2, 0, 1);
+    const la = alpha * easeOut(layerP);
+    if (la <= 0) continue;
+
+    const count = NET_LAYERS[l];
+
+    // Draw connections to next layer
+    if (l < NET_LAYERS.length - 1) {
+      const connP = clamp((p - 0.15 - l * 0.12) / 0.2, 0, 1);
+      const ca = alpha * easeOut(connP);
+      if (ca > 0) {
+        for (let i = 0; i < NET_LAYERS[l]; i++) {
+          for (let j = 0; j < NET_LAYERS[l+1]; j++) {
+            const from = getNodePos(l, i);
+            const to = getNodePos(l+1, j);
+            const w = weights[l][i][j];
+            drawGlowLine(ctx, from.x + NODE_R, from.y, to.x - NODE_R, to.y,
+              lerpColor('#1e2a4a', NET_COLORS[l], w),
+              0.5 + w * 2, ca * (0.15 + w * 0.4));
+          }
+        }
+      }
+    }
+
+    // Draw nodes
+    for (let i = 0; i < count; i++) {
+      const pos = getNodePos(l, i);
+      const nodeScale = easeOutElastic(clamp((layerP - i * 0.05) / 0.4, 0, 1));
+      if (nodeScale <= 0) continue;
+
+      drawGlowCircle(ctx, pos.x, pos.y, NODE_R * nodeScale, NET_COLORS[l], la, 10);
+    }
+
+    // Layer label
+    const labelPos = getNodePos(l, 0);
+    drawGlowText(ctx, NET_LABELS[l], labelPos.x, NET_Y_CENTER + (NET_LAYERS[l] - 1) * 45 + 55,
+      '600 16px Inter', NET_COLORS[l], la * 0.8, 8);
+  }
+}
+
+// ============================================================
+// SECTION 5: FORWARD PROPAGATION
+// ============================================================
+function drawForwardProp(t) {
+  const p = sectionProgress(4);
+  if (p <= 0) return;
+
+  const fadeIn = clamp(p / 0.1, 0, 1);
+  const fadeOut = p > 0.88 ? 1 - (p - 0.88) / 0.12 : 1;
+  const alpha = fadeIn * fadeOut;
+  if (alpha <= 0) return;
+
+  // Title
+  drawGlowText(ctx, 'Forward Propagation', W/2, 65, '700 44px Orbitron', SECONDARY, alpha, 20);
+
+  // Draw the full network (static)
+  for (let l = 0; l < NET_LAYERS.length; l++) {
+    // Connections
+    if (l < NET_LAYERS.length - 1) {
+      for (let i = 0; i < NET_LAYERS[l]; i++) {
+        for (let j = 0; j < NET_LAYERS[l+1]; j++) {
+          const from = getNodePos(l, i);
+          const to = getNodePos(l+1, j);
+          const w = weights[l][i][j];
+          drawGlowLine(ctx, from.x + NODE_R, from.y, to.x - NODE_R, to.y,
+            lerpColor('#1e2a4a', SECONDARY, w * 0.4),
+            0.5 + w * 1.5, alpha * (0.1 + w * 0.2));
+        }
+      }
+    }
+    // Nodes (dimmed)
+    for (let i = 0; i < NET_LAYERS[l]; i++) {
+      const pos = getNodePos(l, i);
+      drawGlowCircle(ctx, pos.x, pos.y, NODE_R, NET_COLORS[l], alpha * 0.3, 6);
+    }
+  }
+
+  // Forward signal wave
+  const waveCycle = (p * 2) % 1; // repeats
+  const waveLayer = waveCycle * (NET_LAYERS.length + 0.5) - 0.5;
+
+  for (let l = 0; l < NET_LAYERS.length; l++) {
+    const dist = Math.abs(l - waveLayer);
+    const brightness = Math.max(0, 1 - dist * 0.8);
+    if (brightness <= 0) continue;
+
+    for (let i = 0; i < NET_LAYERS[l]; i++) {
+      const pos = getNodePos(l, i);
+      drawGlowCircle(ctx, pos.x, pos.y, NODE_R + 4, SECONDARY, alpha * brightness, 20 * brightness);
+
+      // Show brief value
+      if (brightness > 0.5) {
+        const val = (Math.random() * 0.8 + 0.1).toFixed(2);
+        ctx.save();
+        ctx.font = '600 12px Inter';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = rgbStr(232, 234, 246, alpha * brightness * 0.8);
+        ctx.fillText(val, pos.x, pos.y + NODE_R + 20);
+        ctx.restore();
+      }
+    }
+
+    // Glowing connections from this layer forward
+    if (l < NET_LAYERS.length - 1 && brightness > 0.3) {
+      const nextBright = Math.max(0, 1 - Math.abs(l + 1 - waveLayer) * 0.8);
+      const connBright = Math.min(brightness, 0.8);
+      for (let i = 0; i < NET_LAYERS[l]; i++) {
+        for (let j = 0; j < NET_LAYERS[l+1]; j++) {
+          const from = getNodePos(l, i);
+          const to = getNodePos(l+1, j);
+
+          // Traveling dot
+          const dotP = clamp((brightness - 0.3) / 0.7, 0, 1);
+          const dx = lerp(from.x, to.x, dotP);
+          const dy = lerp(from.y, to.y, dotP);
+          drawGlowCircle(ctx, dx, dy, 3, SECONDARY, alpha * connBright * 0.7, 10);
+        }
+      }
+    }
+  }
+
+  // Label
+  drawGlowText(ctx, 'Data flows forward through the network', W/2, H - 80, '400 22px Inter', SECONDARY, alpha * 0.8, 8);
+}
+
+// ============================================================
+// SECTION 6: BACKPROPAGATION
+// ============================================================
+function drawBackprop(t) {
+  const p = sectionProgress(5);
+  if (p <= 0) return;
+
+  const fadeIn = clamp(p / 0.1, 0, 1);
+  const fadeOut = p > 0.88 ? 1 - (p - 0.88) / 0.12 : 1;
+  const alpha = fadeIn * fadeOut;
+  if (alpha <= 0) return;
+
+  // Title
+  drawGlowText(ctx, 'Backpropagation', W/2, 65, '700 44px Orbitron', PRIMARY, alpha, 25);
+
+  // Draw network
+  for (let l = 0; l < NET_LAYERS.length; l++) {
+    if (l < NET_LAYERS.length - 1) {
+      for (let i = 0; i < NET_LAYERS[l]; i++) {
+        for (let j = 0; j < NET_LAYERS[l+1]; j++) {
+          const from = getNodePos(l, i);
+          const to = getNodePos(l+1, j);
+          const w = weights[l][i][j];
+
+          // Weights pulse / change
+          const wChange = 0.3 * Math.sin(globalTime * 2 + i + j + l);
+          const wVis = clamp(w + wChange * clamp((p - 0.4) / 0.3, 0, 1), 0.1, 1);
+
+          drawGlowLine(ctx, from.x + NODE_R, from.y, to.x - NODE_R, to.y,
+            lerpColor('#1e2a4a', PRIMARY, wVis * 0.5),
+            0.5 + wVis * 2, alpha * (0.1 + wVis * 0.25));
+        }
+      }
+    }
+    for (let i = 0; i < NET_LAYERS[l]; i++) {
+      const pos = getNodePos(l, i);
+      drawGlowCircle(ctx, pos.x, pos.y, NODE_R, NET_COLORS[l], alpha * 0.35, 6);
+    }
+  }
+
+  // Backward signal wave (reverse direction)
+  const waveCycle = (p * 2) % 1;
+  const waveLayer = (NET_LAYERS.length - 1) - waveCycle * (NET_LAYERS.length + 0.5) + 0.5;
+
+  for (let l = NET_LAYERS.length - 1; l >= 0; l--) {
+    const dist = Math.abs(l - waveLayer);
+    const brightness = Math.max(0, 1 - dist * 0.8);
+    if (brightness <= 0) continue;
+
+    for (let i = 0; i < NET_LAYERS[l]; i++) {
+      const pos = getNodePos(l, i);
+      drawGlowCircle(ctx, pos.x, pos.y, NODE_R + 4, PRIMARY, alpha * brightness, 22 * brightness);
+    }
+
+    // Backward traveling dots
+    if (l > 0 && brightness > 0.3) {
+      for (let i = 0; i < NET_LAYERS[l]; i++) {
+        for (let j = 0; j < NET_LAYERS[l-1]; j++) {
+          const from = getNodePos(l, i);
+          const to = getNodePos(l-1, j);
+          const dotP = clamp((brightness - 0.3) / 0.7, 0, 1);
+          const dx = lerp(from.x, to.x, dotP);
+          const dy = lerp(from.y, to.y, dotP);
+          drawGlowCircle(ctx, dx, dy, 3, PRIMARY, alpha * brightness * 0.6, 10);
+        }
+      }
+    }
+  }
+
+  // "Adjusting weights..." text
+  const adjP = clamp((p - 0.35) / 0.15, 0, 1);
+  if (adjP > 0) {
+    const pulse = 0.7 + 0.3 * Math.sin(globalTime * 4);
+    drawGlowText(ctx, 'Adjusting weights...', W/2, H - 120, '700 28px Inter', TERTIARY, alpha * adjP * pulse, 15);
+  }
+
+  // Gradient formula
+  const gradP = clamp((p - 0.5) / 0.2, 0, 1);
+  if (gradP > 0) {
+    drawGlowText(ctx, 'w\u2099\u2091\u2077 = w\u2092\u2097\u2094 - \u03B1 \u00B7 \u2202L/\u2202w', W/2, H - 70, '400 22px Inter', GRAY, alpha * easeOut(gradP) * 0.8, 8);
+  }
+}
+
+// ============================================================
+// SECTION 7: LEARNING LOOP
+// ============================================================
+function drawLearningLoop(t) {
+  const p = sectionProgress(6);
+  if (p <= 0) return;
+
+  const fadeIn = clamp(p / 0.1, 0, 1);
+  const fadeOut = p > 0.9 ? 1 - (p - 0.9) / 0.1 : 1;
+  const alpha = fadeIn * fadeOut;
+  if (alpha <= 0) return;
+
+  // Title
+  drawGlowText(ctx, 'The Learning Loop', W/2, 65, '700 44px Orbitron', TERTIARY, alpha, 25);
+
+  // --- Loss Curve (left half) ---
+  const graphCx = 520, graphCy = H/2 + 40;
+  const gW = 550, gH = 400;
+  const curveP = clamp((p - 0.1) / 0.7, 0, 1);
+
+  // Axes
+  ctx.save();
+  ctx.strokeStyle = rgbStr(136, 146, 176, alpha * 0.4);
+  ctx.lineWidth = 1.5;
+  // X axis
+  ctx.beginPath();
+  ctx.moveTo(graphCx - gW/2, graphCy + gH/2);
+  ctx.lineTo(graphCx + gW/2, graphCy + gH/2);
+  ctx.stroke();
+  // Y axis
+  ctx.beginPath();
+  ctx.moveTo(graphCx - gW/2, graphCy - gH/2);
+  ctx.lineTo(graphCx - gW/2, graphCy + gH/2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Axis labels
+  drawGlowText(ctx, 'Epochs', graphCx, graphCy + gH/2 + 35, '400 16px Inter', GRAY, alpha * 0.6, 3);
+
+  ctx.save();
+  ctx.translate(graphCx - gW/2 - 35, graphCy);
+  ctx.rotate(-Math.PI/2);
+  ctx.font = '400 16px Inter';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = rgbStr(136, 146, 176, alpha * 0.6);
+  ctx.fillText('Loss', 0, 0);
+  ctx.restore();
+
+  // Draw loss curve
+  if (curveP > 0) {
+    ctx.save();
+    ctx.strokeStyle = rgbStr(255, 68, 102, alpha);
+    ctx.lineWidth = 3;
+    ctx.shadowColor = PRIMARY;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    const steps = Math.floor(curveP * 200);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / 200;
+      const x = graphCx - gW/2 + t * gW;
+      // Exponential decay with some noise
+      const loss = 0.9 * Math.exp(-3.5 * t) + 0.05 + 0.02 * Math.sin(t * 40) * Math.exp(-2 * t);
+      const y = graphCy + gH/2 - loss * gH * 0.9;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Glowing dot at end of curve
+    const endT = curveP;
+    const endX = graphCx - gW/2 + endT * gW;
+    const endLoss = 0.9 * Math.exp(-3.5 * endT) + 0.05;
+    const endY = graphCy + gH/2 - endLoss * gH * 0.9;
+    drawGlowCircle(ctx, endX, endY, 5, PRIMARY, alpha, 15);
+
+    ctx.restore();
+  }
+
+  // Epoch counter
+  const epoch = Math.floor(curveP * 100);
+  const currentLoss = (0.9 * Math.exp(-3.5 * curveP) + 0.05).toFixed(4);
+
+  drawGlowText(ctx, `Epoch: ${epoch}`, graphCx - 60, graphCy - gH/2 - 20, '700 28px Orbitron', SECONDARY, alpha, 12);
+  drawGlowText(ctx, `Loss: ${currentLoss}`, graphCx + 140, graphCy - gH/2 - 20, '700 28px Orbitron', PRIMARY, alpha, 12);
+
+  // --- Mini network (right half) with pulsing weights ---
+  const netCx = 1350, netCy = H/2 + 20;
+  const miniLayers = [3, 4, 4, 2];
+  const miniSpacing = 160;
+  const miniNodeR = 14;
+
+  // Draw mini network label
+  drawGlowText(ctx, 'Weights Updating', netCx, netCy - 230, '600 20px Inter', TERTIARY, alpha * 0.8, 8);
+
+  for (let l = 0; l < miniLayers.length; l++) {
+    const lx = netCx - (miniLayers.length - 1) * miniSpacing / 2 + l * miniSpacing;
+
+    // Connections
+    if (l < miniLayers.length - 1) {
+      const nlx = netCx - (miniLayers.length - 1) * miniSpacing / 2 + (l+1) * miniSpacing;
+      for (let i = 0; i < miniLayers[l]; i++) {
+        const iy = netCy - (miniLayers[l] - 1) * 55 / 2 + i * 55;
+        for (let j = 0; j < miniLayers[l+1]; j++) {
+          const jy = netCy - (miniLayers[l+1] - 1) * 55 / 2 + j * 55;
+          // Pulse effect based on learning progress
+          const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(globalTime * 3 + i * 1.5 + j * 2.1 + l * 4));
+          const wColor = lerpColor('#1e2a4a', TERTIARY, pulse * curveP);
+          drawGlowLine(ctx, lx + miniNodeR, iy, nlx - miniNodeR, jy,
+            wColor, 0.5 + pulse * 2, alpha * (0.15 + pulse * 0.3));
+        }
+      }
+    }
+
+    // Nodes
+    for (let i = 0; i < miniLayers[l]; i++) {
+      const iy = netCy - (miniLayers[l] - 1) * 55 / 2 + i * 55;
+      const nodeColor = l === 0 ? SECONDARY : l === miniLayers.length - 1 ? '#66bb6a' : PRIMARY;
+      const pulse = 0.5 + 0.5 * Math.sin(globalTime * 2 + l + i);
+      drawGlowCircle(ctx, lx, iy, miniNodeR, nodeColor, alpha * (0.4 + 0.3 * pulse * curveP), 8 + 6 * pulse * curveP);
+    }
+  }
+
+  // "converging" text at end
+  if (curveP > 0.7) {
+    const convA = alpha * easeOut(clamp((curveP - 0.7) / 0.2, 0, 1));
+    drawGlowText(ctx, 'The network learns!', W/2, H - 55, '700 30px Inter', '#66bb6a', convA, 20);
+  }
+}
+
+// ============================================================
+// MAIN RENDER LOOP
+// ============================================================
+function getCurrentSection() {
+  for (let i = SECTIONS.length - 1; i >= 0; i--) {
+    if (globalTime >= SECTIONS[i].start) return i;
+  }
+  return 0;
+}
+
+function render(timestamp) {
+  if (!lastTimestamp) lastTimestamp = timestamp;
+  const dt = (timestamp - lastTimestamp) / 1000;
+  lastTimestamp = timestamp;
+
+  globalTime += dt;
+  if (globalTime > TOTAL_DUR) {
+    globalTime = 0;
+  }
+
+  // Update UI
+  const section = getCurrentSection();
+  sectionLabel.textContent = SECTIONS[section].name;
+  progressBar.style.width = (globalTime / TOTAL_DUR * 100) + '%';
+
+  // Draw particle background
+  drawParticles();
+
+  // Clear main canvas
+  ctx.clearRect(0, 0, W, H);
+
+  // Draw sections
+  drawTitle();
+  drawSingleNeuron();
+  drawActivation();
+  drawArchitecture();
+  drawForwardProp();
+  drawBackprop();
+  drawLearningLoop();
+
+  requestAnimationFrame(render);
+}
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

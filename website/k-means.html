@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>K-Means Clustering - Math & Tech Animated</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #060918;
+    overflow: hidden;
+    width: 1920px;
+    height: 1080px;
+    font-family: 'Inter', sans-serif;
+    color: #e8eaf6;
+  }
+  canvas {
+    display: block;
+    position: absolute;
+    top: 0; left: 0;
+  }
+  #backBtn {
+    position: absolute;
+    top: 28px; left: 36px;
+    z-index: 100;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #9e9e9e;
+    font-family: 'Inter', sans-serif;
+    font-size: 16px;
+    padding: 10px 22px;
+    border-radius: 8px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.3s;
+    backdrop-filter: blur(6px);
+  }
+  #backBtn:hover {
+    background: rgba(255,213,79,0.12);
+    border-color: rgba(255,213,79,0.3);
+    color: #ffd54f;
+  }
+</style>
+</head>
+<body>
+<a id="backBtn" href="index.html">&#8592; Back</a>
+<canvas id="bgCanvas"></canvas>
+<canvas id="mainCanvas"></canvas>
+<script>
+// ======== CONFIGURATION ========
+const W = 1920, H = 1080;
+const BG = '#060918';
+const COLORS = {
+  gold:  { r:255, g:213, b:79,  hex:'#ffd54f' },
+  orange:{ r:255, g:136, b:0,   hex:'#ff8800' },
+  coral: { r:255, g:68,  b:102, hex:'#ff4466' },
+};
+const CLUSTER_COLORS = [COLORS.gold, COLORS.orange, COLORS.coral];
+const GRAY = { r:120, g:120, b:140, hex:'#78788c' };
+const WHITE = '#e8eaf6';
+const DIM = '#6e7191';
+
+// ======== CANVAS SETUP ========
+const bgCanvas = document.getElementById('bgCanvas');
+const bgCtx = bgCanvas.getContext('2d');
+bgCanvas.width = W; bgCanvas.height = H;
+
+const mainCanvas = document.getElementById('mainCanvas');
+const ctx = mainCanvas.getContext('2d');
+mainCanvas.width = W; mainCanvas.height = H;
+
+// ======== EASING ========
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function easeInOutCubic(t) { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2; }
+function easeOutBack(t) { const c1=1.70158; const c3=c1+1; return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2); }
+function easeOutElastic(t) {
+  if (t===0||t===1) return t;
+  return Math.pow(2,-10*t)*Math.sin((t*10-0.75)*(2*Math.PI)/3)+1;
+}
+function lerp(a,b,t) { return a+(b-a)*t; }
+function clamp(v,lo,hi) { return Math.max(lo,Math.min(hi,v)); }
+
+// ======== PARTICLE BACKGROUND ========
+const particles = [];
+for (let i = 0; i < 120; i++) {
+  particles.push({
+    x: Math.random()*W, y: Math.random()*H,
+    vx: (Math.random()-0.5)*0.3, vy: (Math.random()-0.5)*0.3,
+    r: Math.random()*1.8+0.4,
+    a: Math.random()*0.3+0.05,
+    color: Math.random() < 0.3 ? '#ffd54f' : (Math.random()<0.5 ? '#ff8800' : '#ff4466'),
+  });
+}
+
+function drawParticles() {
+  bgCtx.clearRect(0,0,W,H);
+  bgCtx.fillStyle = BG;
+  bgCtx.fillRect(0,0,W,H);
+  // Subtle radial gradient overlay
+  const grad = bgCtx.createRadialGradient(W/2, H/2, 100, W/2, H/2, 900);
+  grad.addColorStop(0, 'rgba(20,25,60,0.3)');
+  grad.addColorStop(1, 'rgba(6,9,24,0)');
+  bgCtx.fillStyle = grad;
+  bgCtx.fillRect(0,0,W,H);
+
+  for (const p of particles) {
+    p.x += p.vx; p.y += p.vy;
+    if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+    if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+    bgCtx.beginPath();
+    bgCtx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    bgCtx.fillStyle = p.color;
+    bgCtx.globalAlpha = p.a;
+    bgCtx.fill();
+  }
+  bgCtx.globalAlpha = 1;
+}
+
+// ======== DATA POINTS ========
+const NUM_POINTS = 42;
+const dataPoints = [];
+// Generate 3 natural clusters
+const clusterCenters = [
+  { x: 620, y: 380 },
+  { x: 1300, y: 340 },
+  { x: 960, y: 720 },
+];
+function generatePoints() {
+  dataPoints.length = 0;
+  for (let i = 0; i < NUM_POINTS; i++) {
+    const ci = i % 3;
+    const cx = clusterCenters[ci].x;
+    const cy = clusterCenters[ci].y;
+    const spread = 140 + Math.random()*60;
+    const angle = Math.random() * Math.PI * 2;
+    const dist = Math.random() * spread;
+    dataPoints.push({
+      x: cx + Math.cos(angle)*dist,
+      y: cy + Math.sin(angle)*dist,
+      trueCluster: ci,
+      assignedCluster: -1,
+      color: { ...GRAY },
+      targetColor: { ...GRAY },
+      displayX: 0, displayY: 0,
+      opacity: 0,
+      radius: 6,
+    });
+  }
+}
+generatePoints();
+
+// ======== CENTROIDS ========
+const centroids = [];
+function initCentroids() {
+  centroids.length = 0;
+  // Start at semi-random positions (not too far from data)
+  const starts = [
+    { x: 800, y: 500 },
+    { x: 1100, y: 450 },
+    { x: 950, y: 600 },
+  ];
+  for (let i = 0; i < 3; i++) {
+    centroids.push({
+      x: starts[i].x, y: starts[i].y,
+      targetX: starts[i].x, targetY: starts[i].y,
+      prevX: starts[i].x, prevY: starts[i].y,
+      color: CLUSTER_COLORS[i],
+      opacity: 0,
+      pulsePhase: Math.random()*Math.PI*2,
+      trailX: [], trailY: [],
+    });
+  }
+}
+initCentroids();
+
+// ======== K-MEANS LOGIC ========
+function assignPoints() {
+  for (const p of dataPoints) {
+    let minDist = Infinity, best = 0;
+    for (let ci = 0; ci < centroids.length; ci++) {
+      const dx = p.x - centroids[ci].targetX;
+      const dy = p.y - centroids[ci].targetY;
+      const d = dx*dx + dy*dy;
+      if (d < minDist) { minDist = d; best = ci; }
+    }
+    p.assignedCluster = best;
+    p.targetColor = { ...CLUSTER_COLORS[best] };
+  }
+}
+
+function computeNewCentroids() {
+  for (let ci = 0; ci < centroids.length; ci++) {
+    let sx=0,sy=0,cnt=0;
+    for (const p of dataPoints) {
+      if (p.assignedCluster === ci) { sx+=p.x; sy+=p.y; cnt++; }
+    }
+    if (cnt > 0) {
+      centroids[ci].prevX = centroids[ci].targetX;
+      centroids[ci].prevY = centroids[ci].targetY;
+      centroids[ci].targetX = sx/cnt;
+      centroids[ci].targetY = sy/cnt;
+    }
+  }
+}
+
+// ======== WCSS for elbow chart ========
+function computeWCSS(k, pts) {
+  // Simulate K-means for various k values - pre-computed for smooth chart
+  const wcssValues = [0, 280000, 95000, 32000, 28000, 25500, 24000, 22800, 22000];
+  return wcssValues[k] || 20000;
+}
+
+// ======== ANIMATION STATE ========
+let phase = 0; // 0=title, 1=scatter, 2=centroids, 3=assign, 4=update, 5=iterate, 6=converge, 7=elbow
+let phaseTime = 0;
+let globalTime = 0;
+let iteration = 0;
+let iterSubPhase = -1; // tracks which iteration's assign we've done
+let iterUpdateDone = -1; // tracks which iteration's update we've done
+let iterTimer = 0;
+
+const PHASE_DURATIONS = [3.0, 3.5, 3.0, 4.0, 3.5, 12.0, 4.0, 5.5];
+// total ~ 38.5s per loop
+
+// ======== DRAWING HELPERS ========
+function colorStr(c, a) {
+  a = a !== undefined ? a : 1;
+  return `rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${a})`;
+}
+
+function lerpColor(c1, c2, t) {
+  return {
+    r: lerp(c1.r, c2.r, t),
+    g: lerp(c1.g, c2.g, t),
+    b: lerp(c1.b, c2.b, t),
+  };
+}
+
+function drawGlowCircle(x, y, r, color, alpha, glowRadius) {
+  glowRadius = glowRadius || r*4;
+  const grad = ctx.createRadialGradient(x,y,r*0.3,x,y,glowRadius);
+  grad.addColorStop(0, colorStr(color, alpha*0.6));
+  grad.addColorStop(0.4, colorStr(color, alpha*0.15));
+  grad.addColorStop(1, colorStr(color, 0));
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x,y,glowRadius,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle = colorStr(color, alpha);
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fill();
+}
+
+function drawCross(x, y, size, color, alpha, lineWidth) {
+  ctx.strokeStyle = colorStr(color, alpha);
+  ctx.lineWidth = lineWidth || 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x-size, y-size); ctx.lineTo(x+size, y+size);
+  ctx.moveTo(x+size, y-size); ctx.lineTo(x-size, y+size);
+  ctx.stroke();
+}
+
+function drawText(text, x, y, font, color, alpha, align, baseline) {
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.textAlign = align || 'center';
+  ctx.textBaseline = baseline || 'middle';
+  ctx.fillText(text, x, y);
+  ctx.globalAlpha = 1;
+}
+
+function drawTextGlow(text, x, y, font, color, glowColor, alpha) {
+  ctx.save();
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 40;
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.shadowBlur = 60;
+  ctx.fillText(text, x, y);
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+// ======== LINE DRAWING HELPERS ========
+function drawDashedLine(x1,y1,x2,y2,color,alpha,dashLen) {
+  ctx.strokeStyle = colorStr(color, alpha);
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([dashLen||6, dashLen||6]);
+  ctx.beginPath();
+  ctx.moveTo(x1,y1);
+  ctx.lineTo(x2,y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+// ======== VORONOI-LIKE BOUNDARIES ========
+function drawVoronoiBoundaries(alpha) {
+  if (alpha <= 0) return;
+  // Sample grid and color by nearest centroid - draw boundary cells
+  const step = 8;
+  ctx.globalAlpha = alpha * 0.08;
+  for (let gx = 0; gx < W; gx += step) {
+    for (let gy = 0; gy < H; gy += step) {
+      let minD = Infinity, best = 0;
+      for (let ci = 0; ci < centroids.length; ci++) {
+        const dx = gx - centroids[ci].x;
+        const dy = gy - centroids[ci].y;
+        const d = dx*dx + dy*dy;
+        if (d < minD) { minD = d; best = ci; }
+      }
+      ctx.fillStyle = CLUSTER_COLORS[best].hex;
+      ctx.fillRect(gx, gy, step, step);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Faster voronoi using offscreen canvas cached per frame
+let voronoiCache = null;
+let voronoiCacheKey = '';
+function drawVoronoiFast(alpha) {
+  if (alpha <= 0) return;
+  const key = centroids.map(c => `${Math.round(c.x)},${Math.round(c.y)}`).join('|');
+  if (key !== voronoiCacheKey) {
+    if (!voronoiCache) {
+      voronoiCache = document.createElement('canvas');
+      voronoiCache.width = W/4;
+      voronoiCache.height = H/4;
+    }
+    const vc = voronoiCache.getContext('2d');
+    const sw = W/4, sh = H/4;
+    const imgData = vc.createImageData(sw, sh);
+    const d = imgData.data;
+    for (let py = 0; py < sh; py++) {
+      for (let px = 0; px < sw; px++) {
+        const rx = px*4, ry = py*4;
+        let minD = Infinity, best = 0;
+        for (let ci = 0; ci < centroids.length; ci++) {
+          const dx = rx - centroids[ci].x;
+          const dy = ry - centroids[ci].y;
+          const dist = dx*dx + dy*dy;
+          if (dist < minD) { minD = dist; best = ci; }
+        }
+        const idx = (py*sw+px)*4;
+        d[idx]   = CLUSTER_COLORS[best].r;
+        d[idx+1] = CLUSTER_COLORS[best].g;
+        d[idx+2] = CLUSTER_COLORS[best].b;
+        d[idx+3] = 25; // low alpha baked in
+      }
+    }
+    vc.putImageData(imgData, 0, 0);
+    voronoiCacheKey = key;
+  }
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(voronoiCache, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+}
+
+// ======== ELBOW CHART ========
+function drawElbowChart(x, y, w, h, alpha, progress) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Background panel
+  ctx.fillStyle = 'rgba(10,14,35,0.9)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 1;
+  const pad = 20;
+  roundRect(ctx, x-pad, y-pad-30, w+pad*2, h+pad*2+40, 12, true, true);
+
+  // Title
+  ctx.font = '700 20px Orbitron';
+  ctx.fillStyle = '#e8eaf6';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Elbow Method', x+w/2, y-pad-8);
+
+  // Axes
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y+h);
+  ctx.lineTo(x+w, y+h);
+  ctx.moveTo(x, y+h);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+
+  // Labels
+  ctx.font = '400 14px Inter';
+  ctx.fillStyle = DIM;
+  ctx.textAlign = 'center';
+  ctx.fillText('K (number of clusters)', x+w/2, y+h+18);
+  ctx.save();
+  ctx.translate(x-16, y+h/2);
+  ctx.rotate(-Math.PI/2);
+  ctx.fillText('WCSS', 0, 0);
+  ctx.restore();
+
+  // K labels
+  const wcss = [280000, 95000, 32000, 28000, 25500, 24000, 22800, 22000];
+  const maxW = wcss[0];
+  const kCount = wcss.length;
+  for (let i = 0; i < kCount; i++) {
+    const kx = x + (i/(kCount-1))*w;
+    ctx.fillStyle = DIM;
+    ctx.font = '400 13px Inter';
+    ctx.textAlign = 'center';
+    ctx.fillText((i+1).toString(), kx, y+h+6);
+  }
+
+  // Line chart
+  const drawK = Math.min(kCount, Math.floor(progress * kCount) + 1);
+  ctx.beginPath();
+  ctx.strokeStyle = '#ffd54f';
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < drawK; i++) {
+    const kx = x + (i/(kCount-1))*w;
+    const ky = y + h - (wcss[i]/maxW)*h*0.9;
+    if (i===0) ctx.moveTo(kx, ky);
+    else ctx.lineTo(kx, ky);
+  }
+  ctx.stroke();
+
+  // Dots
+  for (let i = 0; i < drawK; i++) {
+    const kx = x + (i/(kCount-1))*w;
+    const ky = y + h - (wcss[i]/maxW)*h*0.9;
+    ctx.fillStyle = i===2 ? '#ff4466' : '#ffd54f';
+    ctx.beginPath();
+    ctx.arc(kx, ky, i===2 ? 7 : 5, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // Elbow highlight at K=3
+  if (progress > 0.4) {
+    const elbowAlpha = clamp((progress-0.4)/0.2, 0, 1);
+    const ex = x + (2/(kCount-1))*w;
+    const ey = y + h - (wcss[2]/maxW)*h*0.9;
+
+    // Pulsing ring
+    const pulse = Math.sin(globalTime*4)*0.3+0.7;
+    ctx.strokeStyle = `rgba(255,68,102,${elbowAlpha*pulse})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 16+Math.sin(globalTime*3)*3, 0, Math.PI*2);
+    ctx.stroke();
+
+    // Arrow and label
+    ctx.fillStyle = `rgba(255,68,102,${elbowAlpha})`;
+    ctx.font = '700 16px Inter';
+    ctx.textAlign = 'left';
+    ctx.fillText('Elbow! K=3', ex+22, ey-8);
+  }
+
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y);
+  ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r);
+  ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h);
+  ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r);
+  ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+  if (fill) ctx.fill();
+  if (stroke) ctx.stroke();
+}
+
+// ======== PHASE RENDERERS ========
+
+function renderTitle(t) {
+  const progress = clamp(t / 2.0, 0, 1);
+  const titleAlpha = easeOutCubic(clamp(t/1.2, 0, 1));
+  const subtitleAlpha = easeOutCubic(clamp((t-0.8)/1.0, 0, 1));
+  const scale = easeOutBack(clamp(t/1.5, 0, 1));
+
+  ctx.save();
+  ctx.translate(W/2, H/2 - 40);
+  ctx.scale(scale, scale);
+  drawTextGlow('K-MEANS', 0, -40, '900 86px Orbitron', '#ffd54f', '#ffd54f', titleAlpha);
+  drawTextGlow('CLUSTERING', 0, 50, '700 52px Orbitron', '#ff8800', '#ff8800', titleAlpha*0.9);
+  ctx.restore();
+
+  drawText('Unsupervised Learning Algorithm', W/2, H/2+100, '300 26px Inter', DIM, subtitleAlpha);
+
+  // Decorative lines
+  const lineAlpha = easeOutCubic(clamp((t-1.0)/1.0, 0, 1));
+  const lineW = 300 * lineAlpha;
+  ctx.strokeStyle = `rgba(255,213,79,${lineAlpha*0.4})`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W/2 - lineW, H/2 + 140);
+  ctx.lineTo(W/2 + lineW, H/2 + 140);
+  ctx.stroke();
+}
+
+function renderScatter(t) {
+  // Fade in data points
+  for (let i = 0; i < dataPoints.length; i++) {
+    const p = dataPoints[i];
+    const delay = (i / dataPoints.length) * 1.5;
+    p.opacity = easeOutCubic(clamp((t - delay) / 0.5, 0, 1));
+    p.color = { ...GRAY };
+    p.assignedCluster = -1;
+    drawGlowCircle(p.x, p.y, p.radius, p.color, p.opacity, p.radius*3);
+  }
+
+  // Text
+  const textAlpha = easeOutCubic(clamp((t-1.0)/1.0, 0, 1));
+  drawText('Can we find hidden groups?', W/2, H - 100, '600 34px Inter', WHITE, textAlpha);
+
+  // Subtle question marks floating
+  const qAlpha = easeOutCubic(clamp((t-2.0)/1.0, 0, 1)) * 0.15;
+  ctx.font = '700 60px Orbitron';
+  ctx.fillStyle = `rgba(255,213,79,${qAlpha})`;
+  ctx.textAlign = 'center';
+  ctx.fillText('?', 200, 300);
+  ctx.fillText('?', 1700, 250);
+  ctx.fillText('?', 300, 750);
+}
+
+function renderCentroids(t) {
+  // Keep showing data points
+  for (const p of dataPoints) {
+    drawGlowCircle(p.x, p.y, p.radius, GRAY, 1, p.radius*3);
+  }
+
+  // Centroids appear
+  for (let ci = 0; ci < centroids.length; ci++) {
+    const c = centroids[ci];
+    const delay = ci * 0.5;
+    const progress = easeOutElastic(clamp((t - delay) / 1.2, 0, 1));
+    c.opacity = progress;
+
+    if (progress > 0) {
+      // Pulsing glow
+      const pulse = 0.6 + 0.4 * Math.sin(globalTime * 3 + c.pulsePhase);
+      drawGlowCircle(c.x, c.y, 12*progress, c.color, progress*pulse, 40*progress);
+      drawCross(c.x, c.y, 14*progress, c.color, progress, 3.5);
+    }
+  }
+
+  // Label
+  const labelAlpha = easeOutCubic(clamp((t-1.5)/0.8, 0, 1));
+  drawText('Initialize 3 random centroids', W/2, H-100, '600 30px Inter', WHITE, labelAlpha);
+
+  // Centroid labels
+  const names = ['C1', 'C2', 'C3'];
+  for (let ci = 0; ci < centroids.length; ci++) {
+    const c = centroids[ci];
+    if (c.opacity > 0.5) {
+      drawText(names[ci], c.x, c.y - 28, '700 16px Inter', c.color.hex, c.opacity*0.8);
+    }
+  }
+}
+
+let assignLines = [];
+let assignPhaseDone = false;
+function renderAssignment(t) {
+  // Build assignment lines at start (once)
+  if (!assignPhaseDone) {
+    assignPhaseDone = true;
+    assignPoints();
+    assignLines = [];
+    for (const p of dataPoints) {
+      assignLines.push({
+        px: p.x, py: p.y,
+        cx: centroids[p.assignedCluster].x,
+        cy: centroids[p.assignedCluster].y,
+        ci: p.assignedCluster,
+      });
+    }
+  }
+
+  // Voronoi regions fade in
+  const voronoiAlpha = easeOutCubic(clamp((t-1.0)/1.5, 0, 1));
+  drawVoronoiFast(voronoiAlpha);
+
+  // Lines flash then fade
+  const lineProgress = clamp(t/1.5, 0, 1);
+  const lineFade = t > 2.5 ? clamp((t-2.5)/1.0, 0, 1) : 0;
+
+  for (const al of assignLines) {
+    const lineAlpha = easeOutCubic(lineProgress) * (1 - lineFade) * 0.4;
+    if (lineAlpha > 0.01) {
+      drawDashedLine(al.px, al.py, al.cx, al.cy, CLUSTER_COLORS[al.ci], lineAlpha, 4);
+    }
+  }
+
+  // Points change color
+  const colorProgress = easeInOutCubic(clamp((t-0.5)/2.0, 0, 1));
+  for (const p of dataPoints) {
+    p.color = lerpColor(GRAY, CLUSTER_COLORS[p.assignedCluster], colorProgress);
+    drawGlowCircle(p.x, p.y, p.radius, p.color, 1, p.radius*3);
+  }
+
+  // Centroids
+  for (const c of centroids) {
+    const pulse = 0.7 + 0.3 * Math.sin(globalTime*3 + c.pulsePhase);
+    drawGlowCircle(c.x, c.y, 12, c.color, pulse, 40);
+    drawCross(c.x, c.y, 14, c.color, 1, 3.5);
+  }
+
+  // Label
+  const labelAlpha = easeOutCubic(clamp(t/0.8, 0, 1));
+  drawText('Step 1: Assign each point to nearest centroid', W/2, H-100, '600 28px Inter', WHITE, labelAlpha);
+}
+
+let updatePhaseDone = false;
+function renderUpdate(t) {
+  if (!updatePhaseDone) {
+    updatePhaseDone = true;
+    computeNewCentroids();
+  }
+
+  const moveProgress = easeInOutCubic(clamp(t/2.5, 0, 1));
+
+  // Voronoi
+  drawVoronoiFast(0.8);
+
+  // Data points with current colors
+  for (const p of dataPoints) {
+    drawGlowCircle(p.x, p.y, p.radius, p.color, 1, p.radius*3);
+  }
+
+  // Centroid movement with trails
+  for (const c of centroids) {
+    const curX = lerp(c.prevX, c.targetX, moveProgress);
+    const curY = lerp(c.prevY, c.targetY, moveProgress);
+    c.x = curX;
+    c.y = curY;
+
+    // Trail line
+    if (moveProgress > 0.01 && moveProgress < 0.99) {
+      ctx.strokeStyle = colorStr(c.color, 0.3);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4,4]);
+      ctx.beginPath();
+      ctx.moveTo(c.prevX, c.prevY);
+      ctx.lineTo(curX, curY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Ghost at old position
+      drawCross(c.prevX, c.prevY, 10, c.color, 0.2*(1-moveProgress), 2);
+    }
+
+    const pulse = 0.7 + 0.3 * Math.sin(globalTime*3 + c.pulsePhase);
+    drawGlowCircle(curX, curY, 12, c.color, pulse, 40);
+    drawCross(curX, curY, 14, c.color, 1, 3.5);
+  }
+
+  const labelAlpha = easeOutCubic(clamp(t/0.8, 0, 1));
+  drawText('Step 2: Move centroids to cluster means', W/2, H-100, '600 28px Inter', WHITE, labelAlpha);
+}
+
+function renderIterate(t) {
+  // 3 more iterations (we did 1 assign+update already), each ~3.5s
+  const iterDuration = 3.5;
+  const currentIter = Math.floor(t / iterDuration);
+  const iterT = t - currentIter * iterDuration;
+  const totalIters = 3;
+  const displayIter = Math.min(currentIter + 2, totalIters + 1); // iterations 2, 3, 4
+
+  // Sub-phases within each iteration
+  if (currentIter < totalIters) {
+    // Assign step: run once per iteration
+    if (iterSubPhase !== currentIter) {
+      iterSubPhase = currentIter;
+      assignPoints();
+    }
+
+    const assignProgress = easeInOutCubic(clamp(iterT / 1.2, 0, 1));
+    const updateStart = 1.5;
+    const updateProgress = easeInOutCubic(clamp((iterT - updateStart) / 1.5, 0, 1));
+
+    // Update step: run once per iteration when we reach updateStart
+    if (iterT >= updateStart && iterUpdateDone !== currentIter) {
+      iterUpdateDone = currentIter;
+      computeNewCentroids();
+    }
+
+    // Color transitions
+    for (const p of dataPoints) {
+      const prevColor = { ...p.color };
+      const targetC = CLUSTER_COLORS[p.assignedCluster];
+      p.color = lerpColor(p.color, targetC, assignProgress * 0.3 + 0.7);
+      drawGlowCircle(p.x, p.y, p.radius, p.color, 1, p.radius*3);
+    }
+
+    // Voronoi
+    drawVoronoiFast(0.6);
+
+    // Centroids
+    for (const c of centroids) {
+      if (updateProgress > 0.01) {
+        c.x = lerp(c.prevX, c.targetX, updateProgress);
+        c.y = lerp(c.prevY, c.targetY, updateProgress);
+      }
+      const pulse = 0.7 + 0.3 * Math.sin(globalTime*3 + c.pulsePhase);
+      drawGlowCircle(c.x, c.y, 12, c.color, pulse, 40);
+      drawCross(c.x, c.y, 14, c.color, 1, 3.5);
+    }
+  } else {
+    // Show final state
+    drawVoronoiFast(0.6);
+    for (const p of dataPoints) {
+      drawGlowCircle(p.x, p.y, p.radius, p.color, 1, p.radius*3);
+    }
+    for (const c of centroids) {
+      const pulse = 0.7 + 0.3 * Math.sin(globalTime*3 + c.pulsePhase);
+      drawGlowCircle(c.x, c.y, 12, c.color, pulse, 40);
+      drawCross(c.x, c.y, 14, c.color, 1, 3.5);
+    }
+  }
+
+  // Iteration counter
+  const counterAlpha = 0.9;
+  ctx.save();
+  ctx.fillStyle = 'rgba(10,14,35,0.8)';
+  ctx.strokeStyle = 'rgba(255,213,79,0.3)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, W-280, 30, 240, 55, 10, true, true);
+  ctx.restore();
+  drawText(`Iteration ${displayIter}`, W-160, 58, '700 26px Orbitron', '#ffd54f', counterAlpha);
+
+  drawText('Repeating: Assign + Update', W/2, H-100, '600 28px Inter', WHITE, 0.8);
+}
+
+function renderConverge(t) {
+  // Flash "Converged!" then clean up
+  const flashProgress = easeOutCubic(clamp(t/1.0, 0, 1));
+  const linesFade = clamp((t-2.0)/1.5, 0, 1);
+
+  drawVoronoiFast(0.5 * (1 - linesFade*0.7));
+
+  // Connection lines fading
+  if (linesFade < 1) {
+    for (const p of dataPoints) {
+      const c = centroids[p.assignedCluster];
+      const a = 0.15 * (1 - linesFade);
+      drawDashedLine(p.x, p.y, c.x, c.y, CLUSTER_COLORS[p.assignedCluster], a, 3);
+    }
+  }
+
+  // Points - slightly larger at convergence
+  for (const p of dataPoints) {
+    const r = p.radius + (1-linesFade)*2;
+    drawGlowCircle(p.x, p.y, r, p.color, 1, r*3.5);
+  }
+
+  // Centroids
+  for (const c of centroids) {
+    const pulse = 0.8 + 0.2 * Math.sin(globalTime*2 + c.pulsePhase);
+    drawGlowCircle(c.x, c.y, 14, c.color, pulse, 50);
+    drawCross(c.x, c.y, 16, c.color, 1, 4);
+  }
+
+  // CONVERGED text
+  if (flashProgress > 0) {
+    const scale = easeOutElastic(flashProgress);
+    const textFade = t > 3.0 ? 1 - clamp((t-3.0)/0.8, 0, 1) : 1;
+    ctx.save();
+    ctx.translate(W/2, H/2);
+    ctx.scale(scale, scale);
+    drawTextGlow('CONVERGED!', 0, 0, '900 72px Orbitron', '#ffd54f', '#ffd54f', flashProgress * textFade);
+    ctx.restore();
+  }
+
+  // Iteration counter final
+  ctx.save();
+  ctx.fillStyle = 'rgba(10,14,35,0.8)';
+  ctx.strokeStyle = 'rgba(102,187,106,0.4)';
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, W-280, 30, 240, 55, 10, true, true);
+  ctx.restore();
+  drawText('Complete', W-160, 58, '700 26px Orbitron', '#66bb6a', 0.9);
+}
+
+function renderElbow(t) {
+  // Show final clusters
+  drawVoronoiFast(0.3);
+  for (const p of dataPoints) {
+    drawGlowCircle(p.x, p.y, p.radius, p.color, 1, p.radius*3);
+  }
+  for (const c of centroids) {
+    const pulse = 0.7 + 0.3 * Math.sin(globalTime*2 + c.pulsePhase);
+    drawGlowCircle(c.x, c.y, 12, c.color, pulse, 40);
+    drawCross(c.x, c.y, 14, c.color, 1, 3.5);
+  }
+
+  // Elbow chart
+  const chartAlpha = easeOutCubic(clamp(t/1.0, 0, 1));
+  const chartProgress = easeOutCubic(clamp((t-0.3)/3.0, 0, 1));
+  drawElbowChart(1350, 180, 450, 250, chartAlpha, chartProgress);
+
+  // Explanatory text
+  const textAlpha = easeOutCubic(clamp((t-1.5)/1.0, 0, 1));
+  drawText('How do we choose K?', W/2 - 200, H-120, '700 30px Inter', WHITE, textAlpha);
+  const text2Alpha = easeOutCubic(clamp((t-2.5)/1.0, 0, 1));
+  drawText('The "elbow" in WCSS suggests K = 3', W/2 - 200, H-75, '400 24px Inter', DIM, text2Alpha);
+}
+
+// ======== MAIN LOOP ========
+let lastTime = 0;
+let started = false;
+
+function tick(timestamp) {
+  if (!started) { lastTime = timestamp; started = true; }
+  const dt = Math.min((timestamp - lastTime)/1000, 0.05);
+  lastTime = timestamp;
+  globalTime += dt;
+  phaseTime += dt;
+
+  // Check phase transition
+  if (phaseTime > PHASE_DURATIONS[phase]) {
+    phaseTime = 0;
+    phase++;
+    if (phase > 7) {
+      // Loop - reset everything
+      phase = 0;
+      iteration = 0;
+      iterSubPhase = -1;
+      iterUpdateDone = -1;
+      assignPhaseDone = false;
+      updatePhaseDone = false;
+      generatePoints();
+      initCentroids();
+      voronoiCacheKey = '';
+    }
+    // Reset state for certain phases
+    if (phase === 2) {
+      initCentroids();
+    }
+    if (phase === 3) {
+      assignPhaseDone = false;
+    }
+    if (phase === 4) {
+      updatePhaseDone = false;
+    }
+    if (phase === 5) {
+      iterSubPhase = -1;
+      iterUpdateDone = -1;
+    }
+  }
+
+  // Render
+  drawParticles();
+  ctx.clearRect(0,0,W,H);
+
+  switch(phase) {
+    case 0: renderTitle(phaseTime); break;
+    case 1: renderScatter(phaseTime); break;
+    case 2: renderCentroids(phaseTime); break;
+    case 3: renderAssignment(phaseTime); break;
+    case 4: renderUpdate(phaseTime); break;
+    case 5: renderIterate(phaseTime); break;
+    case 6: renderConverge(phaseTime); break;
+    case 7: renderElbow(phaseTime); break;
+  }
+
+  // Phase indicator dots at bottom
+  const dotY = H - 30;
+  const dotStartX = W/2 - 7*12;
+  for (let i = 0; i < 8; i++) {
+    const dx = dotStartX + i*24;
+    ctx.beginPath();
+    ctx.arc(dx, dotY, i===phase ? 5 : 3, 0, Math.PI*2);
+    ctx.fillStyle = i===phase ? '#ffd54f' : 'rgba(255,255,255,0.15)';
+    ctx.fill();
+  }
+
+  requestAnimationFrame(tick);
+}
+
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

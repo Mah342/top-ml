@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Decision Tree — Animated Explainer</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#060918;overflow:hidden;font-family:'Inter',sans-serif;color:#e0e6f0;width:1920px;height:1080px;}
+canvas#bgCanvas{position:fixed;top:0;left:0;z-index:0;}
+canvas#mainCanvas{position:fixed;top:0;left:0;z-index:1;}
+.back-btn{position:fixed;top:30px;left:30px;z-index:100;padding:10px 22px;background:rgba(0,255,136,0.1);border:1px solid rgba(0,255,136,0.4);color:#00ff88;font-family:'Orbitron',sans-serif;font-size:14px;text-decoration:none;border-radius:8px;transition:all 0.3s;cursor:pointer;letter-spacing:1px;}
+.back-btn:hover{background:rgba(0,255,136,0.25);box-shadow:0 0 20px rgba(0,255,136,0.3);}
+</style>
+</head>
+<body>
+<a href="index.html" class="back-btn">&#9664; BACK</a>
+<canvas id="bgCanvas"></canvas>
+<canvas id="mainCanvas"></canvas>
+<script>
+// ==================== CONFIGURATION ====================
+const W = 1920, H = 1080;
+const PRIMARY = '#00ff88';
+const BG = '#060918';
+const RED_CLASS = '#ff4466';
+const GREEN_CLASS = '#00ff88';
+const BLUE_NODE = '#1a73e8';
+const GOLD = '#ffc107';
+const CYAN = '#00e5ff';
+const WHITE = '#e0e6f0';
+const GRAY = '#5a6a8a';
+const DARK_PANEL = 'rgba(10,18,40,0.85)';
+
+// ==================== CANVAS SETUP ====================
+const bgC = document.getElementById('bgCanvas');
+const bgCtx = bgC.getContext('2d');
+const mc = document.getElementById('mainCanvas');
+const ctx = mc.getContext('2d');
+bgC.width = mc.width = W;
+bgC.height = mc.height = H;
+
+// ==================== EASING ====================
+function easeOutCubic(t){ return 1 - Math.pow(1-t,3); }
+function easeInOutCubic(t){ return t<0.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2; }
+function easeOutBack(t){ const c1=1.70158; const c3=c1+1; return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2); }
+function easeOutElastic(t){ if(t===0||t===1)return t; return Math.pow(2,-10*t)*Math.sin((t*10-0.75)*(2*Math.PI)/3)+1; }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function clamp(v,lo,hi){ return Math.max(lo,Math.min(hi,v)); }
+
+// ==================== PARTICLES ====================
+const particles = [];
+for(let i=0;i<120;i++){
+  particles.push({
+    x: Math.random()*W, y: Math.random()*H,
+    vx: (Math.random()-0.5)*0.3, vy: (Math.random()-0.5)*0.3,
+    r: Math.random()*2+0.5,
+    alpha: Math.random()*0.4+0.1,
+    pulse: Math.random()*Math.PI*2
+  });
+}
+
+function drawParticles(time){
+  bgCtx.clearRect(0,0,W,H);
+  bgCtx.fillStyle = BG;
+  bgCtx.fillRect(0,0,W,H);
+  // subtle grid
+  bgCtx.strokeStyle = 'rgba(0,255,136,0.02)';
+  bgCtx.lineWidth = 1;
+  for(let x=0;x<W;x+=60){bgCtx.beginPath();bgCtx.moveTo(x,0);bgCtx.lineTo(x,H);bgCtx.stroke();}
+  for(let y=0;y<H;y+=60){bgCtx.beginPath();bgCtx.moveTo(0,y);bgCtx.lineTo(W,y);bgCtx.stroke();}
+
+  particles.forEach(p=>{
+    p.x += p.vx; p.y += p.vy;
+    if(p.x<0)p.x=W; if(p.x>W)p.x=0;
+    if(p.y<0)p.y=H; if(p.y>H)p.y=0;
+    const a = p.alpha * (0.6 + 0.4*Math.sin(time*0.001 + p.pulse));
+    bgCtx.beginPath();
+    bgCtx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    bgCtx.fillStyle = `rgba(0,255,136,${a})`;
+    bgCtx.fill();
+  });
+}
+
+// ==================== DRAWING HELPERS ====================
+function setFont(size, family='Inter', weight='400'){
+  ctx.font = `${weight} ${size}px '${family}', sans-serif`;
+}
+
+function drawGlowText(text, x, y, color, size, family='Orbitron', weight='700', glowR=20, alpha=1){
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  setFont(size, family, weight);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = glowR;
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.shadowBlur = glowR*0.5;
+  ctx.fillText(text, x, y);
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function drawRoundedRect(x,y,w,h,r,fill,stroke,lw=2, alpha=1){
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y);
+  ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r);
+  ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h);
+  ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);
+  ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+  if(fill){ctx.fillStyle=fill;ctx.fill();}
+  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();}
+  ctx.restore();
+}
+
+function drawGlowLine(x1,y1,x2,y2,color,lw=2,glow=10,alpha=1){
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = glow;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.moveTo(x1,y1);
+  ctx.lineTo(x2,y2);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function drawGlowCircle(x,y,r,fill,glow=15,alpha=1){
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = fill;
+  ctx.shadowBlur = glow;
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+// ==================== SECTION TIMING ====================
+const SECTIONS = [
+  { name:'title',       start:0,    dur:4   },
+  { name:'concept',     start:4,    dur:8   },
+  { name:'building',    start:12,   dur:10  },
+  { name:'fulltree',    start:22,   dur:10  },
+  { name:'infogain',    start:32,   dur:8   },
+  { name:'prediction',  start:40,   dur:8   },
+  { name:'fadeout',     start:48,   dur:2   },
+];
+const TOTAL_DUR = 50; // seconds, then loops
+
+function getSection(t){
+  const ts = t % TOTAL_DUR;
+  for(const s of SECTIONS){
+    if(ts >= s.start && ts < s.start+s.dur){
+      return { name:s.name, local:(ts-s.start)/s.dur, localSec:ts-s.start, dur:s.dur };
+    }
+  }
+  return { name:'fadeout', local:1, localSec:2, dur:2 };
+}
+
+// ==================== SECTION 1: TITLE ====================
+function drawTitle(sec){
+  const t = sec.local;
+  // Scale entrance
+  const scale = easeOutElastic(clamp(t*2.5, 0, 1));
+  const glowPulse = 20 + 15*Math.sin(sec.localSec*3);
+
+  ctx.save();
+  ctx.translate(W/2, H/2 - 40);
+  ctx.scale(scale, scale);
+  drawGlowText('DECISION TREE', 0, 0, PRIMARY, 110, 'Orbitron', '900', glowPulse);
+  ctx.restore();
+
+  // Subtitle
+  const subAlpha = easeOutCubic(clamp((t-0.3)*3, 0, 1));
+  drawGlowText('How machines learn to ask the right questions', W/2, H/2+80, WHITE, 30, 'Inter', '300', 8, subAlpha);
+
+  // Decorative line
+  const lineW = 400 * easeOutCubic(clamp((t-0.5)*3, 0, 1));
+  drawGlowLine(W/2 - lineW, H/2+130, W/2+lineW, H/2+130, PRIMARY, 2, 15, subAlpha);
+}
+
+// ==================== SECTION 2: THE CONCEPT ====================
+function drawConcept(sec){
+  const t = sec.localSec;
+
+  // Title
+  const titleA = easeOutCubic(clamp(t*2, 0, 1));
+  drawGlowText('The Concept', W/2, 80, PRIMARY, 48, 'Orbitron', '700', 15, titleA);
+
+  // Root node: "Is it sunny?"
+  const nodeAppear = easeOutBack(clamp((t-0.5)*1.5, 0, 1));
+  const rootX = W/2, rootY = 230;
+  const nw = 280, nh = 70;
+
+  ctx.save();
+  ctx.translate(rootX, rootY);
+  ctx.scale(nodeAppear, nodeAppear);
+  drawRoundedRect(-nw/2, -nh/2, nw, nh, 15, 'rgba(0,255,136,0.12)', PRIMARY, 2.5);
+  drawGlowText('Is it sunny?', 0, 0, WHITE, 28, 'Inter', '600', 5);
+  ctx.restore();
+
+  // Branch lines
+  const branchGrow = easeOutCubic(clamp((t-1.5)*1.2, 0, 1));
+  if(branchGrow > 0){
+    const leftX = rootX - 250, rightX = rootX + 250;
+    const childY = rootY + 200;
+    // Left branch (Yes)
+    const lx = lerp(rootX, leftX, branchGrow);
+    const ly = lerp(rootY+nh/2, childY-nh/2, branchGrow);
+    drawGlowLine(rootX, rootY+nh/2, lx, ly, GREEN_CLASS, 3, 12);
+    // Right branch (No)
+    const rx = lerp(rootX, rightX, branchGrow);
+    const ry = lerp(rootY+nh/2, childY-nh/2, branchGrow);
+    drawGlowLine(rootX, rootY+nh/2, rx, ry, RED_CLASS, 3, 12);
+
+    // Branch labels
+    const labelA = easeOutCubic(clamp((t-2.2)*2, 0, 1));
+    drawGlowText('Yes', (rootX+leftX)/2 - 30, (rootY+nh/2+childY-nh/2)/2 - 10, GREEN_CLASS, 22, 'Inter', '700', 8, labelA);
+    drawGlowText('No', (rootX+rightX)/2 + 30, (rootY+nh/2+childY-nh/2)/2 - 10, RED_CLASS, 22, 'Inter', '700', 8, labelA);
+
+    // Child nodes
+    const childAppear = easeOutBack(clamp((t-2.5)*1.5, 0, 1));
+    // Left child
+    ctx.save();
+    ctx.translate(leftX, childY);
+    ctx.scale(childAppear, childAppear);
+    drawRoundedRect(-nw/2, -nh/2, nw, nh, 15, 'rgba(0,255,136,0.08)', GREEN_CLASS, 2);
+    drawGlowText('Is it windy?', 0, 0, WHITE, 26, 'Inter', '600', 5);
+    ctx.restore();
+    // Right child
+    ctx.save();
+    ctx.translate(rightX, childY);
+    ctx.scale(childAppear, childAppear);
+    drawRoundedRect(-nw/2, -nh/2, nw, nh, 15, 'rgba(255,68,102,0.08)', RED_CLASS, 2);
+    drawGlowText('Stay inside', 0, 0, WHITE, 26, 'Inter', '600', 5);
+    ctx.restore();
+
+    // Level 3 branches from left child
+    const branch2 = easeOutCubic(clamp((t-4)*1.2, 0, 1));
+    if(branch2 > 0){
+      const ll = leftX - 140, lr = leftX + 140;
+      const leafY = childY + 180;
+      const llx = lerp(leftX, ll, branch2);
+      const lly = lerp(childY+nh/2, leafY-30, branch2);
+      drawGlowLine(leftX, childY+nh/2, llx, lly, GREEN_CLASS, 2.5, 10);
+      const lrx = lerp(leftX, lr, branch2);
+      const lry = lerp(childY+nh/2, leafY-30, branch2);
+      drawGlowLine(leftX, childY+nh/2, lrx, lry, GOLD, 2.5, 10);
+
+      const leafA = easeOutBack(clamp((t-5)*1.5, 0, 1));
+      // leaf yes
+      ctx.save();
+      ctx.translate(ll, leafY);
+      ctx.scale(leafA, leafA);
+      drawRoundedRect(-90, -30, 180, 60, 30, 'rgba(0,255,136,0.15)', GREEN_CLASS, 2);
+      drawGlowText('Go hiking!', 0, 0, GREEN_CLASS, 22, 'Inter', '700', 8);
+      ctx.restore();
+      // leaf no
+      ctx.save();
+      ctx.translate(lr, leafY);
+      ctx.scale(leafA, leafA);
+      drawRoundedRect(-90, -30, 180, 60, 30, 'rgba(255,193,7,0.15)', GOLD, 2);
+      drawGlowText('Go to park', 0, 0, GOLD, 22, 'Inter', '700', 8);
+      ctx.restore();
+
+      const labelA2 = easeOutCubic(clamp((t-4.8)*2, 0, 1));
+      drawGlowText('No', (leftX+ll)/2 - 20, (childY+nh/2+leafY-30)/2, GREEN_CLASS, 18, 'Inter', '600', 6, labelA2);
+      drawGlowText('Yes', (leftX+lr)/2 + 20, (childY+nh/2+leafY-30)/2, GOLD, 18, 'Inter', '600', 6, labelA2);
+    }
+  }
+
+  // Explanation text
+  const expA = easeOutCubic(clamp((t-6)*1.5, 0, 1));
+  drawGlowText('Each node asks a question. Each branch is an answer.', W/2, H - 100, GRAY, 24, 'Inter', '300', 5, expA);
+  drawGlowText('Follow the branches to reach a decision.', W/2, H - 60, GRAY, 22, 'Inter', '300', 5, expA);
+}
+
+// ==================== SECTION 3: BUILDING THE TREE (SCATTER SPLITS) ====================
+const scatterData = [];
+(function(){
+  // Class 0 (green) - clustered upper-left
+  for(let i=0;i<30;i++) scatterData.push({x:Math.random()*300+150, y:Math.random()*250+150, cls:0});
+  // Class 1 (red) - clustered lower-right
+  for(let i=0;i<30;i++) scatterData.push({x:Math.random()*300+550, y:Math.random()*250+400, cls:1});
+  // Some overlap points
+  for(let i=0;i<10;i++) scatterData.push({x:Math.random()*200+350, y:Math.random()*200+300, cls:Math.random()>0.5?0:1});
+})();
+
+function drawBuilding(sec){
+  const t = sec.localSec;
+  const titleA = easeOutCubic(clamp(t*2, 0, 1));
+  drawGlowText('Building the Tree', W/2, 70, PRIMARY, 48, 'Orbitron', '700', 15, titleA);
+  drawGlowText('Finding the best splits in feature space', W/2, 120, GRAY, 24, 'Inter', '300', 5, titleA*0.8);
+
+  // Plot area
+  const px = 200, py = 180, pw = 700, ph = 550;
+  ctx.save();
+  ctx.globalAlpha = titleA;
+  // Axes
+  drawGlowLine(px, py, px, py+ph, GRAY, 1.5, 5);
+  drawGlowLine(px, py+ph, px+pw, py+ph, GRAY, 1.5, 5);
+  setFont(18, 'Inter', '400');
+  ctx.fillStyle = GRAY; ctx.textAlign='center'; ctx.textBaseline='top';
+  ctx.fillText('Feature 1', px+pw/2, py+ph+15);
+  ctx.save(); ctx.translate(px-35, py+ph/2); ctx.rotate(-Math.PI/2);
+  ctx.fillText('Feature 2', 0, 0); ctx.restore();
+  ctx.restore();
+
+  // Draw points
+  const ptAlpha = easeOutCubic(clamp((t-0.5)*1.5, 0, 1));
+  scatterData.forEach((d,i)=>{
+    const delay = i*0.02;
+    const a = easeOutCubic(clamp((t-0.5-delay)*2, 0, 1));
+    const color = d.cls===0 ? GREEN_CLASS : RED_CLASS;
+    drawGlowCircle(px + d.x/1000*pw, py + d.y/700*ph, 5*a, color, 8, a);
+  });
+
+  // First split (vertical)
+  const split1 = easeOutCubic(clamp((t-3)*1.5, 0, 1));
+  if(split1 > 0){
+    const sx = px + pw*0.48;
+    const sy1 = py;
+    const sy2 = py + ph*split1;
+    drawGlowLine(sx, sy1, sx, sy2, CYAN, 3, 20);
+    drawGlowText('Split 1: Feature 1 < 0.48', sx, py-25, CYAN, 18, 'Inter', '600', 8, split1);
+
+    // Region shading
+    ctx.save();
+    ctx.globalAlpha = 0.06 * split1;
+    ctx.fillStyle = GREEN_CLASS;
+    ctx.fillRect(px, py, pw*0.48, ph);
+    ctx.fillStyle = RED_CLASS;
+    ctx.fillRect(px+pw*0.48, py, pw*0.52, ph);
+    ctx.restore();
+  }
+
+  // Second split (horizontal in right region)
+  const split2 = easeOutCubic(clamp((t-5.5)*1.5, 0, 1));
+  if(split2 > 0){
+    const sy = py + ph*0.5;
+    const sx1 = px + pw*0.48;
+    const sx2 = sx1 + (px+pw - sx1)*split2;
+    drawGlowLine(sx1, sy, sx2, sy, GOLD, 3, 20);
+    drawGlowText('Split 2: Feature 2 < 0.5', (sx1+px+pw)/2, sy-25, GOLD, 18, 'Inter', '600', 8, split2);
+  }
+
+  // Right side: mini tree showing these splits
+  const treeA = easeOutCubic(clamp((t-7)*1.5, 0, 1));
+  const tx = 1200, ty = 250;
+  if(treeA > 0){
+    drawGlowText('Resulting Tree', tx+200, ty-30, WHITE, 28, 'Orbitron', '600', 8, treeA);
+    // Root
+    drawRoundedRect(tx+100, ty, 200, 55, 12, 'rgba(0,229,255,0.1)', CYAN, 2, treeA);
+    drawGlowText('F1 < 0.48?', tx+200, ty+27, WHITE, 20, 'Inter', '600', 5, treeA);
+    // Left leaf
+    drawGlowLine(tx+200, ty+55, tx+60, ty+155, GREEN_CLASS, 2, 10, treeA);
+    drawRoundedRect(tx-10, ty+155, 140, 50, 25, 'rgba(0,255,136,0.15)', GREEN_CLASS, 2, treeA);
+    drawGlowText('Class A', tx+60, ty+180, GREEN_CLASS, 18, 'Inter', '700', 5, treeA);
+    // Right node
+    drawGlowLine(tx+200, ty+55, tx+340, ty+155, GOLD, 2, 10, treeA);
+    drawRoundedRect(tx+240, ty+155, 200, 55, 12, 'rgba(255,193,7,0.1)', GOLD, 2, treeA);
+    drawGlowText('F2 < 0.5?', tx+340, ty+182, WHITE, 20, 'Inter', '600', 5, treeA);
+    // Right-left leaf
+    drawGlowLine(tx+340, ty+210, tx+250, ty+310, RED_CLASS, 2, 10, treeA);
+    drawRoundedRect(tx+180, ty+310, 140, 50, 25, 'rgba(255,68,102,0.15)', RED_CLASS, 2, treeA);
+    drawGlowText('Class B', tx+250, ty+335, RED_CLASS, 18, 'Inter', '700', 5, treeA);
+    // Right-right leaf
+    drawGlowLine(tx+340, ty+210, tx+430, ty+310, GREEN_CLASS, 2, 10, treeA);
+    drawRoundedRect(tx+360, ty+310, 140, 50, 25, 'rgba(0,255,136,0.15)', GREEN_CLASS, 2, treeA);
+    drawGlowText('Class A', tx+430, ty+335, GREEN_CLASS, 18, 'Inter', '700', 5, treeA);
+
+    // Labels
+    drawGlowText('Yes', tx+110, ty+100, GREEN_CLASS, 16, 'Inter', '600', 5, treeA);
+    drawGlowText('No', tx+290, ty+100, GOLD, 16, 'Inter', '600', 5, treeA);
+  }
+}
+
+// ==================== SECTION 4: FULL TREE VISUALIZATION ====================
+// Tree structure
+const treeNodes = [
+  { id:0, q:'Age > 30?', x:W/2, y:170, type:'question' },
+  { id:1, q:'Income > 50k?', x:W/2-350, y:370, type:'question' },
+  { id:2, q:'Student?', x:W/2+350, y:370, type:'question' },
+  { id:3, q:'Approve', x:W/2-500, y:580, type:'leaf', cls:'yes' },
+  { id:4, q:'Deny', x:W/2-200, y:580, type:'leaf', cls:'no' },
+  { id:5, q:'Approve', x:W/2+200, y:580, type:'leaf', cls:'yes' },
+  { id:6, q:'Review', x:W/2+500, y:580, type:'leaf', cls:'review' },
+  // level 4
+  { id:7, q:'Credit > 700?', x:W/2-200, y:580, type:'question', skip:true },
+];
+const treeEdges = [
+  { from:0, to:1, label:'Yes' },
+  { from:0, to:2, label:'No' },
+  { from:1, to:3, label:'Yes' },
+  { from:1, to:4, label:'No' },
+  { from:2, to:5, label:'Yes' },
+  { from:2, to:6, label:'No' },
+];
+
+function drawFullTree(sec){
+  const t = sec.localSec;
+
+  const titleA = easeOutCubic(clamp(t*2, 0, 1));
+  drawGlowText('Full Decision Tree', W/2, 65, PRIMARY, 48, 'Orbitron', '700', 15, titleA);
+  drawGlowText('Loan Approval Model', W/2, 115, GRAY, 24, 'Inter', '300', 5, titleA*0.7);
+
+  // Draw edges first
+  treeEdges.forEach((e, i)=>{
+    const fromN = treeNodes[e.from];
+    const toN = treeNodes[e.to];
+    const delay = 0.5 + i*0.4;
+    const a = easeOutCubic(clamp((t-delay)*1.5, 0, 1));
+    if(a <= 0) return;
+    const isYes = e.label === 'Yes';
+    const color = isYes ? GREEN_CLASS : RED_CLASS;
+    const curX = lerp(fromN.x, toN.x, a);
+    const curY = lerp(fromN.y+35, toN.y-35, a);
+    drawGlowLine(fromN.x, fromN.y+35, curX, curY, color, 3, 15, a);
+
+    // Label
+    if(a > 0.6){
+      const la = easeOutCubic((a-0.6)/0.4);
+      const mx = (fromN.x+toN.x)/2 + (isYes?-30:30);
+      const my = (fromN.y+35+toN.y-35)/2;
+      drawGlowText(e.label, mx, my, color, 20, 'Inter', '700', 8, la);
+    }
+  });
+
+  // Draw nodes
+  treeNodes.forEach((n, i)=>{
+    if(n.skip) return;
+    const delay = 0.3 + i*0.35;
+    const a = easeOutBack(clamp((t-delay)*1.8, 0, 1));
+    if(a <= 0) return;
+
+    ctx.save();
+    ctx.translate(n.x, n.y);
+    ctx.scale(a, a);
+
+    if(n.type === 'question'){
+      const nw = 240, nh = 70;
+      // Glow behind
+      const grd = ctx.createRadialGradient(0,0,10,0,0,nw*0.7);
+      grd.addColorStop(0, 'rgba(26,115,232,0.15)');
+      grd.addColorStop(1, 'rgba(26,115,232,0)');
+      ctx.fillStyle = grd; ctx.fillRect(-nw,-nh,nw*2,nh*2);
+
+      drawRoundedRect(-nw/2, -nh/2, nw, nh, 16, 'rgba(26,115,232,0.12)', BLUE_NODE, 2.5);
+      // Diamond icon
+      ctx.fillStyle = BLUE_NODE; ctx.globalAlpha = 0.6;
+      ctx.beginPath(); ctx.moveTo(-nw/2+20, 0); ctx.lineTo(-nw/2+32, -12); ctx.lineTo(-nw/2+44, 0); ctx.lineTo(-nw/2+32, 12); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      drawGlowText(n.q, 12, 0, WHITE, 24, 'Inter', '600', 5);
+    } else {
+      const nw = 180, nh = 60;
+      let color, bg;
+      if(n.cls==='yes'){ color=GREEN_CLASS; bg='rgba(0,255,136,0.12)'; }
+      else if(n.cls==='no'){ color=RED_CLASS; bg='rgba(255,68,102,0.12)'; }
+      else { color=GOLD; bg='rgba(255,193,7,0.12)'; }
+      drawRoundedRect(-nw/2, -nh/2, nw, nh, 30, bg, color, 2.5);
+      drawGlowText(n.q, 0, 0, color, 24, 'Inter', '700', 10);
+    }
+    ctx.restore();
+  });
+
+  // Animated data dots flowing down the tree
+  const dotPhase = (t % 3) / 3; // 0 to 1 over 3 seconds
+  if(t > 4){
+    // Path: root -> left -> left-leaf (approve path)
+    const path = [
+      {x:W/2, y:170+35},
+      {x:W/2-350, y:370-35},
+      {x:W/2-350, y:370+35},
+      {x:W/2-500, y:580-30},
+    ];
+    // Draw dot following path
+    const segCount = path.length - 1;
+    const dotPos = dotPhase * segCount;
+    const segIdx = Math.min(Math.floor(dotPos), segCount-1);
+    const segT = dotPos - segIdx;
+    const dx = lerp(path[segIdx].x, path[segIdx+1].x, segT);
+    const dy = lerp(path[segIdx].y, path[segIdx+1].y, segT);
+
+    // Trail
+    for(let tr=0; tr<8; tr++){
+      const trailT = dotPhase - tr*0.015;
+      if(trailT < 0) continue;
+      const tp = trailT * segCount;
+      const tsi = Math.min(Math.floor(tp), segCount-1);
+      const tst = tp - tsi;
+      const trx = lerp(path[tsi].x, path[tsi+1].x, tst);
+      const trY = lerp(path[tsi].y, path[tsi+1].y, tst);
+      drawGlowCircle(trx, trY, 4-tr*0.4, GREEN_CLASS, 12-tr, 0.8-tr*0.1);
+    }
+    drawGlowCircle(dx, dy, 7, GREEN_CLASS, 25);
+  }
+
+  // Second dot path (delayed)
+  if(t > 5.5){
+    const dotPhase2 = ((t-1.5) % 3) / 3;
+    const path2 = [
+      {x:W/2, y:170+35},
+      {x:W/2+350, y:370-35},
+      {x:W/2+350, y:370+35},
+      {x:W/2+500, y:580-30},
+    ];
+    const segCount2 = path2.length - 1;
+    const dotPos2 = dotPhase2 * segCount2;
+    const segIdx2 = Math.min(Math.floor(dotPos2), segCount2-1);
+    const segT2 = dotPos2 - segIdx2;
+    const dx2 = lerp(path2[segIdx2].x, path2[segIdx2+1].x, segT2);
+    const dy2 = lerp(path2[segIdx2].y, path2[segIdx2+1].y, segT2);
+    for(let tr=0; tr<8; tr++){
+      const trailT = dotPhase2 - tr*0.015;
+      if(trailT < 0) continue;
+      const tp = trailT * segCount2;
+      const tsi = Math.min(Math.floor(tp), segCount2-1);
+      const tst = tp - tsi;
+      const trx = lerp(path2[tsi].x, path2[tsi+1].x, tst);
+      const trY = lerp(path2[tsi].y, path2[tsi+1].y, tst);
+      drawGlowCircle(trx, trY, 4-tr*0.4, GOLD, 12-tr, 0.8-tr*0.1);
+    }
+    drawGlowCircle(dx2, dy2, 7, GOLD, 25);
+  }
+
+  // Stats bar at bottom
+  const statsA = easeOutCubic(clamp((t-6)*1.5, 0, 1));
+  if(statsA > 0){
+    const stats = [
+      {label:'Depth', val:'3', icon:''},
+      {label:'Nodes', val:'7', icon:''},
+      {label:'Leaves', val:'4', icon:''},
+      {label:'Accuracy', val:'94%', icon:''},
+    ];
+    stats.forEach((s,i)=>{
+      const sx = 300 + i*360;
+      const sy = 750;
+      drawRoundedRect(sx-70, sy-25, 140, 50, 10, 'rgba(0,255,136,0.06)', 'rgba(0,255,136,0.2)', 1, statsA);
+      drawGlowText(s.val, sx, sy-2, PRIMARY, 24, 'Orbitron', '700', 8, statsA);
+      drawGlowText(s.label, sx, sy+35, GRAY, 16, 'Inter', '400', 3, statsA);
+    });
+  }
+}
+
+// ==================== SECTION 5: INFORMATION GAIN ====================
+function drawInfoGain(sec){
+  const t = sec.localSec;
+
+  const titleA = easeOutCubic(clamp(t*2, 0, 1));
+  drawGlowText('Information Gain', W/2, 70, PRIMARY, 48, 'Orbitron', '700', 15, titleA);
+
+  // Entropy formula
+  const formulaA = easeOutCubic(clamp((t-0.5)*2, 0, 1));
+  drawGlowText('Entropy(S) = - \u03A3 p\u1D62 \u00B7 log\u2082(p\u1D62)', W/2, 140, CYAN, 28, 'Inter', '600', 10, formulaA);
+
+  // Before split bar (parent entropy)
+  const barBaseX = 300, barBaseY = 500, barW = 120, maxBarH = 250;
+
+  // Parent entropy = 1.0 (max confusion)
+  const parentH = 1.0;
+  const leftH = 0.3;  // left child entropy
+  const rightH = 0.5; // right child entropy
+  const infoGain = parentH - (0.5*leftH + 0.5*rightH); // 0.6
+
+  const barGrow = easeOutCubic(clamp((t-1.5)*1.2, 0, 1));
+
+  // Parent bar
+  const parentBarH = parentH * maxBarH * barGrow;
+  const grdP = ctx.createLinearGradient(barBaseX, barBaseY, barBaseX, barBaseY-parentBarH);
+  grdP.addColorStop(0, 'rgba(255,68,102,0.7)');
+  grdP.addColorStop(1, 'rgba(255,193,7,0.7)');
+  ctx.save();
+  ctx.globalAlpha = titleA;
+  drawRoundedRect(barBaseX-barW/2, barBaseY-parentBarH, barW, parentBarH, 8, null, null);
+  ctx.fillStyle = grdP;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,68,102,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+  drawGlowText('Parent', barBaseX, barBaseY+35, WHITE, 20, 'Inter', '600', 5);
+  drawGlowText('H = 1.0', barBaseX, barBaseY+60, RED_CLASS, 18, 'Inter', '400', 8);
+  drawGlowText('(maximum', barBaseX, barBaseY+85, GRAY, 14, 'Inter', '300', 3);
+  drawGlowText('confusion)', barBaseX, barBaseY+105, GRAY, 14, 'Inter', '300', 3);
+  ctx.restore();
+
+  // Arrow
+  const arrowA = easeOutCubic(clamp((t-3)*2, 0, 1));
+  if(arrowA > 0){
+    drawGlowText('SPLIT', 580, 400, PRIMARY, 24, 'Orbitron', '700', 12, arrowA);
+    // Arrow body
+    const arrLen = 120 * arrowA;
+    drawGlowLine(530, 430, 530+arrLen, 430, PRIMARY, 3, 12, arrowA);
+    // Arrow head
+    ctx.save(); ctx.globalAlpha = arrowA;
+    ctx.fillStyle = PRIMARY;
+    ctx.beginPath();
+    ctx.moveTo(530+arrLen+15, 430);
+    ctx.lineTo(530+arrLen, 420);
+    ctx.lineTo(530+arrLen, 440);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  // Child bars
+  const childGrow = easeOutCubic(clamp((t-4)*1.2, 0, 1));
+  if(childGrow > 0){
+    // Left child
+    const lcX = 780;
+    const lcH = leftH * maxBarH * childGrow;
+    const grdL = ctx.createLinearGradient(lcX, barBaseY, lcX, barBaseY-lcH);
+    grdL.addColorStop(0, 'rgba(0,255,136,0.5)');
+    grdL.addColorStop(1, 'rgba(0,255,136,0.8)');
+    ctx.save(); ctx.globalAlpha = childGrow;
+    drawRoundedRect(lcX-barW/2, barBaseY-lcH, barW, lcH, 8, null, null);
+    ctx.fillStyle = grdL; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,255,136,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+    drawGlowText('Left', lcX, barBaseY+35, WHITE, 20, 'Inter', '600', 5);
+    drawGlowText('H = 0.3', lcX, barBaseY+60, GREEN_CLASS, 18, 'Inter', '400', 8);
+    ctx.restore();
+
+    // Right child
+    const rcX = 1000;
+    const rcH = rightH * maxBarH * childGrow;
+    const grdR = ctx.createLinearGradient(rcX, barBaseY, rcX, barBaseY-rcH);
+    grdR.addColorStop(0, 'rgba(255,193,7,0.5)');
+    grdR.addColorStop(1, 'rgba(255,193,7,0.8)');
+    ctx.save(); ctx.globalAlpha = childGrow;
+    drawRoundedRect(rcX-barW/2, barBaseY-rcH, barW, rcH, 8, null, null);
+    ctx.fillStyle = grdR; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,193,7,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+    drawGlowText('Right', rcX, barBaseY+35, WHITE, 20, 'Inter', '600', 5);
+    drawGlowText('H = 0.5', rcX, barBaseY+60, GOLD, 18, 'Inter', '400', 8);
+    ctx.restore();
+  }
+
+  // Information Gain result
+  const igA = easeOutElastic(clamp((t-5.5)*1.2, 0, 1));
+  if(igA > 0){
+    const igX = 1400, igY = 350;
+    // Big result panel
+    drawRoundedRect(igX-180, igY-80, 360, 200, 20, 'rgba(0,255,136,0.06)', PRIMARY, 2, igA);
+    drawGlowText('Information Gain', igX, igY-45, WHITE, 24, 'Orbitron', '600', 5, igA);
+
+    // Formula
+    drawGlowText('IG = H(parent) - weighted H(children)', igX, igY, GRAY, 16, 'Inter', '300', 3, igA);
+    drawGlowText('IG = 1.0 - (0.5\u00D70.3 + 0.5\u00D70.5)', igX, igY+30, GRAY, 16, 'Inter', '300', 3, igA);
+
+    // Result value with big glow
+    const pulse = 20 + 10*Math.sin(t*4);
+    drawGlowText('IG = 0.60', igX, igY+80, PRIMARY, 42, 'Orbitron', '900', pulse, igA);
+  }
+
+  // Insight text
+  const insA = easeOutCubic(clamp((t-6.5)*2, 0, 1));
+  drawGlowText('Higher information gain = Better split = The tree picks this feature!', W/2, H-60, WHITE, 22, 'Inter', '400', 5, insA);
+}
+
+// ==================== SECTION 6: PREDICTION PATH ====================
+function drawPrediction(sec){
+  const t = sec.localSec;
+
+  const titleA = easeOutCubic(clamp(t*2, 0, 1));
+  drawGlowText('Prediction: Following the Path', W/2, 65, PRIMARY, 48, 'Orbitron', '700', 15, titleA);
+
+  // Draw full tree (static)
+  const nodes = [
+    { x:W/2, y:200, q:'Age > 30?', type:'q' },
+    { x:W/2-320, y:380, q:'Income > 50k?', type:'q' },
+    { x:W/2+320, y:380, q:'Credit > 700?', type:'q' },
+    { x:W/2-480, y:570, q:'APPROVE', type:'leaf', cls:'yes' },
+    { x:W/2-160, y:570, q:'DENY', type:'leaf', cls:'no' },
+    { x:W/2+160, y:570, q:'APPROVE', type:'leaf', cls:'yes' },
+    { x:W/2+480, y:570, q:'DENY', type:'leaf', cls:'no' },
+  ];
+  const edges = [
+    {from:0,to:1,label:'Yes'},{from:0,to:2,label:'No'},
+    {from:1,to:3,label:'Yes'},{from:1,to:4,label:'No'},
+    {from:2,to:5,label:'Yes'},{from:2,to:6,label:'No'},
+  ];
+
+  // Draw all edges dimly
+  const treeA = easeOutCubic(clamp((t-0.3)*2, 0, 1));
+  edges.forEach(e => {
+    const fn = nodes[e.from], tn = nodes[e.to];
+    drawGlowLine(fn.x, fn.y+35, tn.x, tn.y-35, GRAY, 2, 5, treeA*0.3);
+  });
+
+  // Draw all nodes dimly
+  nodes.forEach((n,i) => {
+    const nw = n.type==='q' ? 230 : 170;
+    const nh = n.type==='q' ? 70 : 55;
+    const borderColor = n.type==='q' ? BLUE_NODE : (n.cls==='yes' ? GREEN_CLASS : RED_CLASS);
+    drawRoundedRect(n.x-nw/2, n.y-nh/2, nw, nh, n.type==='q'?15:27, 'rgba(255,255,255,0.03)', borderColor, 1.5, treeA*0.3);
+    drawGlowText(n.q, n.x, n.y, n.type==='q'?GRAY:borderColor, n.type==='q'?22:20, 'Inter', '600', 3, treeA*0.3);
+  });
+
+  // Highlight prediction path: root -> right (No) -> left (Yes) -> APPROVE
+  const pathNodes = [0, 2, 5]; // Age>30? -> No -> Credit>700? -> Yes -> APPROVE
+  const pathEdges = [
+    {from:0,to:2,label:'No, age=25'},
+    {from:2,to:5,label:'Yes, credit=750'},
+  ];
+
+  // Animate highlighting each step
+  const step1 = clamp((t-2)*1.5, 0, 1); // highlight root
+  const step2 = clamp((t-3.5)*1.5, 0, 1); // highlight edge + next node
+  const step3 = clamp((t-5)*1.5, 0, 1); // highlight edge + leaf
+
+  // Step 1: Highlight root
+  if(step1 > 0){
+    const n = nodes[0];
+    const nw = 230, nh = 70;
+    const pulse = 15 + 8*Math.sin(t*5);
+    drawRoundedRect(n.x-nw/2, n.y-nh/2, nw, nh, 15, 'rgba(0,229,255,0.15)', CYAN, 3, step1);
+    drawGlowText(n.q, n.x, n.y, WHITE, 24, 'Inter', '700', pulse, step1);
+
+    // Show the input data
+    const dataA = easeOutCubic(clamp((t-2.3)*2, 0, 1));
+    drawRoundedRect(100, 170, 260, 120, 12, 'rgba(0,229,255,0.06)', CYAN, 1.5, dataA);
+    drawGlowText('New Data Point:', 230, 200, CYAN, 18, 'Orbitron', '600', 5, dataA);
+    drawGlowText('Age = 25', 230, 230, WHITE, 20, 'Inter', '400', 3, dataA);
+    drawGlowText('Income = 60k', 230, 255, WHITE, 20, 'Inter', '400', 3, dataA);
+    drawGlowText('Credit = 750', 230, 280, WHITE, 20, 'Inter', '400', 3, dataA);
+  }
+
+  // Step 2: highlight edge to right child and right child
+  if(step2 > 0){
+    const fn = nodes[0], tn = nodes[2];
+    // Glowing edge
+    drawGlowLine(fn.x, fn.y+35, tn.x, tn.y-35, PRIMARY, 4, 25, step2);
+    drawGlowText('No (25 < 30)', (fn.x+tn.x)/2+50, (fn.y+35+tn.y-35)/2, PRIMARY, 20, 'Inter', '700', 12, step2);
+    // Highlight node
+    const nw = 230, nh = 70;
+    const pulse = 15 + 8*Math.sin(t*5);
+    drawRoundedRect(tn.x-nw/2, tn.y-nh/2, nw, nh, 15, 'rgba(0,229,255,0.15)', CYAN, 3, step2);
+    drawGlowText(tn.q, tn.x, tn.y, WHITE, 24, 'Inter', '700', pulse, step2);
+  }
+
+  // Step 3: highlight edge to approve leaf
+  if(step3 > 0){
+    const fn = nodes[2], tn = nodes[5];
+    drawGlowLine(fn.x, fn.y+35, tn.x, tn.y-27, PRIMARY, 4, 25, step3);
+    drawGlowText('Yes (750 > 700)', (fn.x+tn.x)/2-60, (fn.y+35+tn.y-27)/2, PRIMARY, 20, 'Inter', '700', 12, step3);
+    // Highlight leaf with big glow
+    const nw = 200, nh = 65;
+    const pulse = 25 + 15*Math.sin(t*6);
+    drawRoundedRect(tn.x-nw/2, tn.y-nh/2, nw, nh, 32, 'rgba(0,255,136,0.2)', GREEN_CLASS, 3, step3);
+    drawGlowText('APPROVE', tn.x, tn.y, GREEN_CLASS, 28, 'Orbitron', '900', pulse, step3);
+
+    // Result panel
+    const resA = easeOutElastic(clamp((t-6.5)*1.5, 0, 1));
+    if(resA > 0){
+      drawRoundedRect(W/2-200, H-160, 400, 100, 16, 'rgba(0,255,136,0.08)', PRIMARY, 2, resA);
+      drawGlowText('PREDICTION: APPROVED', W/2, H-120, GREEN_CLASS, 28, 'Orbitron', '700', 20+10*Math.sin(t*4), resA);
+      drawGlowText('Confidence: 94%', W/2, H-85, GRAY, 20, 'Inter', '400', 5, resA);
+    }
+  }
+
+  // Animated dot traveling the path
+  if(step2 > 0){
+    const path = [
+      {x:nodes[0].x, y:nodes[0].y+35},
+      {x:nodes[2].x, y:nodes[2].y-35},
+      {x:nodes[2].x, y:nodes[2].y+35},
+      {x:nodes[5].x, y:nodes[5].y-27},
+    ];
+    const pathProgress = clamp((t-3) / 4, 0, 1);
+    const totalSegs = path.length - 1;
+    const pos = pathProgress * totalSegs;
+    const si = Math.min(Math.floor(pos), totalSegs-1);
+    const st = pos - si;
+    const cx = lerp(path[si].x, path[si+1].x, st);
+    const cy = lerp(path[si].y, path[si+1].y, st);
+
+    // Trail effect
+    for(let tr=0; tr<12; tr++){
+      const trP = pathProgress - tr*0.012;
+      if(trP < 0) continue;
+      const tp = trP * totalSegs;
+      const tsi = Math.min(Math.floor(tp), totalSegs-1);
+      const tst = tp - tsi;
+      const trx = lerp(path[tsi].x, path[tsi+1].x, tst);
+      const trY = lerp(path[tsi].y, path[tsi+1].y, tst);
+      drawGlowCircle(trx, trY, 5-tr*0.35, PRIMARY, 15-tr, 0.9-tr*0.07);
+    }
+    drawGlowCircle(cx, cy, 9, '#ffffff', 30, 0.9);
+    drawGlowCircle(cx, cy, 6, PRIMARY, 20);
+  }
+}
+
+// ==================== FADEOUT ====================
+function drawFadeout(sec){
+  const t = sec.local;
+  ctx.save();
+  ctx.globalAlpha = t;
+  ctx.fillStyle = BG;
+  ctx.fillRect(0,0,W,H);
+  ctx.restore();
+}
+
+// ==================== SECTION TRANSITIONS ====================
+function drawSectionTransition(sec, timeSec){
+  // Fade in at start, fade out at end of each section
+  const fadeInDur = 0.5;
+  const fadeOutDur = 0.5;
+  const fadeIn = clamp(sec.localSec / fadeInDur, 0, 1);
+  const fadeOut = clamp((sec.dur - sec.localSec) / fadeOutDur, 0, 1);
+  return Math.min(fadeIn, fadeOut);
+}
+
+// ==================== MAIN LOOP ====================
+let startTime = null;
+
+function animate(timestamp){
+  if(!startTime) startTime = timestamp;
+  const elapsed = (timestamp - startTime) / 1000;
+
+  drawParticles(timestamp);
+
+  ctx.clearRect(0,0,W,H);
+
+  const sec = getSection(elapsed);
+  const trans = drawSectionTransition(sec, elapsed);
+
+  ctx.save();
+  ctx.globalAlpha = trans;
+
+  switch(sec.name){
+    case 'title': drawTitle(sec); break;
+    case 'concept': drawConcept(sec); break;
+    case 'building': drawBuilding(sec); break;
+    case 'fulltree': drawFullTree(sec); break;
+    case 'infogain': drawInfoGain(sec); break;
+    case 'prediction': drawPrediction(sec); break;
+    case 'fadeout': drawFadeout(sec); break;
+  }
+
+  ctx.restore();
+
+  // Section indicator dots at bottom
+  const secNames = ['title','concept','building','fulltree','infogain','prediction'];
+  secNames.forEach((s,i) => {
+    const dx = W/2 - (secNames.length-1)*15 + i*30;
+    const dy = H - 25;
+    const active = sec.name === s;
+    drawGlowCircle(dx, dy, active?5:3, active?PRIMARY:'rgba(0,255,136,0.3)', active?12:3, active?1:0.5);
+  });
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

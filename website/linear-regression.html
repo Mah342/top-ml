@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Linear Regression - Visual Explainer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;600;700&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #060918;
+    color: #e8eaf6;
+    font-family: 'Inter', sans-serif;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  canvas#main {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1;
+  }
+
+  .back-btn {
+    position: fixed;
+    top: 24px; left: 28px;
+    z-index: 10;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #00d4ff;
+    text-decoration: none;
+    padding: 10px 22px;
+    border: 1px solid rgba(0, 212, 255, 0.3);
+    border-radius: 8px;
+    background: rgba(6, 9, 24, 0.7);
+    backdrop-filter: blur(12px);
+    transition: all 0.3s ease;
+    text-transform: uppercase;
+  }
+
+  .back-btn:hover {
+    border-color: rgba(0, 212, 255, 0.8);
+    box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+    background: rgba(0, 212, 255, 0.1);
+  }
+</style>
+</head>
+<body>
+<a href="index.html" class="back-btn">&#8592; Back</a>
+<canvas id="main"></canvas>
+
+<script>
+// ============================================================
+//  LINEAR REGRESSION — LEGENDARY ANIMATED EXPLAINER
+//  Full-screen canvas presentation, 1920x1080 optimized
+// ============================================================
+
+const canvas = document.getElementById('main');
+const ctx = canvas.getContext('2d');
+
+// --- High DPI ---
+let W, H, dpr;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- Colors ---
+const BG        = '#060918';
+const CYAN      = '#00d4ff';
+const CYAN_DIM  = 'rgba(0,212,255,0.15)';
+const CYAN_MED  = 'rgba(0,212,255,0.4)';
+const CYAN_GLOW = 'rgba(0,212,255,0.6)';
+const WHITE     = '#e8eaf6';
+const GRAY      = '#5a5f8a';
+const GRID_CLR  = 'rgba(255,255,255,0.04)';
+const RED       = '#ff4466';
+const RED_DIM   = 'rgba(255,68,102,0.25)';
+const GOLD      = '#ffd54f';
+const GOLD_DIM  = 'rgba(255,213,79,0.3)';
+const GREEN     = '#00ff88';
+
+// --- Data (fixed so regression values are deterministic) ---
+const rawData = [
+  {x:1.0, y:2.2}, {x:1.5, y:2.8}, {x:2.0, y:3.5}, {x:2.5, y:3.2},
+  {x:3.0, y:4.8}, {x:3.5, y:4.5}, {x:4.0, y:5.6}, {x:4.5, y:5.9},
+  {x:5.0, y:6.3}, {x:5.5, y:7.0}, {x:6.0, y:7.2}, {x:6.5, y:7.8},
+  {x:7.0, y:8.1}, {x:7.5, y:8.9}, {x:8.0, y:9.5}
+];
+const N = rawData.length;
+
+// Compute best-fit (least squares)
+let sumX=0, sumY=0, sumXY=0, sumXX=0;
+for (const p of rawData) { sumX+=p.x; sumY+=p.y; sumXY+=p.x*p.y; sumXX+=p.x*p.x; }
+const bestM = (N*sumXY - sumX*sumY) / (N*sumXX - sumX*sumX);
+const bestB = (sumY - bestM*sumX) / N;
+
+// MSE for a given slope
+function mse(m) {
+  const b = (sumY - m*sumX) / N;
+  let s = 0;
+  for (const p of rawData) { const e = p.y - (m*p.x+b); s += e*e; }
+  return s / N;
+}
+
+// --- Particles (subtle bg) ---
+const particles = [];
+for (let i = 0; i < 80; i++) {
+  particles.push({
+    x: Math.random() * 2000,
+    y: Math.random() * 1200,
+    r: Math.random() * 1.5 + 0.3,
+    vx: (Math.random() - 0.5) * 0.15,
+    vy: (Math.random() - 0.5) * 0.15,
+    a: Math.random() * 0.35 + 0.05
+  });
+}
+
+function drawParticles(t) {
+  for (const p of particles) {
+    p.x += p.vx; p.y += p.vy;
+    if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+    if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+    const flicker = 0.7 + 0.3 * Math.sin(t * 0.001 + p.x);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(0,212,255,${p.a * flicker})`;
+    ctx.fill();
+  }
+}
+
+// --- Timing engine ---
+// Sections with start/end in seconds
+const SECTIONS = {
+  title:      { start: 0,    end: 4    },
+  scatter:    { start: 3,    end: 10   },
+  lineFit:    { start: 9,    end: 18   },
+  equation:   { start: 17,   end: 23   },
+  lossFn:     { start: 22,   end: 31   },
+  gradDesc:   { start: 30,   end: 40   },
+  fadeOut:    { start: 39,   end: 42   },
+};
+const LOOP_DURATION = 42; // seconds
+
+function sectionProgress(name, time) {
+  const s = SECTIONS[name];
+  if (time < s.start) return 0;
+  if (time > s.end) return 1;
+  return (time - s.start) / (s.end - s.start);
+}
+
+// Easing
+function easeOut(t) { return 1 - Math.pow(1-t, 3); }
+function easeInOut(t) { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2; }
+function easeIn(t) { return t*t*t; }
+
+// --- Coordinate system helpers ---
+// Plot area for the scatter/line section
+function plotArea() {
+  const pad = 100;
+  const left = W * 0.12;
+  const right = W * 0.65;
+  const top_ = H * 0.15;
+  const bottom = H * 0.82;
+  return { left, right, top: top_, bottom, w: right-left, h: bottom-top_ };
+}
+
+function dataToScreen(px, py, area) {
+  // Data range: x [0,9], y [0,11]
+  const sx = area.left + (px / 9) * area.w;
+  const sy = area.bottom - (py / 11) * area.h;
+  return { x: sx, y: sy };
+}
+
+// --- DRAWING FUNCTIONS ---
+
+function drawBackground() {
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// --- 1. TITLE ---
+function drawTitle(progress) {
+  if (progress <= 0) return;
+  const p = Math.min(progress * 2.5, 1); // fade in over first 40%
+  const fadeOut = progress > 0.7 ? 1 - (progress - 0.7) / 0.3 : 1;
+  const alpha = easeOut(p) * Math.max(fadeOut, 0);
+  if (alpha <= 0) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Glow
+  const glowSize = 80 + 20 * Math.sin(performance.now() * 0.002);
+  ctx.shadowColor = CYAN;
+  ctx.shadowBlur = glowSize;
+
+  ctx.font = `900 ${Math.round(W*0.055)}px 'Orbitron', sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Gradient text
+  const grd = ctx.createLinearGradient(W*0.3, H*0.45, W*0.7, H*0.55);
+  grd.addColorStop(0, '#00d4ff');
+  grd.addColorStop(0.5, '#ffffff');
+  grd.addColorStop(1, '#00d4ff');
+  ctx.fillStyle = grd;
+
+  const yOff = (1 - easeOut(p)) * 60;
+  ctx.fillText('Linear Regression', W/2, H*0.42 + yOff);
+
+  // Subtitle
+  ctx.shadowBlur = 0;
+  ctx.font = `300 ${Math.round(W*0.016)}px 'Inter', sans-serif`;
+  ctx.fillStyle = GRAY;
+  ctx.globalAlpha = alpha * easeOut(Math.max(0, (p-0.4)/0.6));
+  ctx.fillText('Finding the Best Fit Line Through Data', W/2, H*0.52 + yOff);
+
+  // Decorative line
+  const lineW = W * 0.25 * easeOut(Math.max(0, (p-0.3)/0.7));
+  ctx.strokeStyle = CYAN_MED;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W/2 - lineW/2, H*0.47 + yOff);
+  ctx.lineTo(W/2 + lineW/2, H*0.47 + yOff);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// --- 2. SCATTER PLOT ---
+function drawAxes(area, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Grid lines
+  ctx.strokeStyle = GRID_CLR;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 9; i++) {
+    const x = area.left + (i/9) * area.w;
+    ctx.beginPath(); ctx.moveTo(x, area.top); ctx.lineTo(x, area.bottom); ctx.stroke();
+  }
+  for (let i = 0; i <= 11; i++) {
+    const y = area.bottom - (i/11) * area.h;
+    ctx.beginPath(); ctx.moveTo(area.left, y); ctx.lineTo(area.right, y); ctx.stroke();
+  }
+
+  // Axes
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 2;
+  // X-axis
+  ctx.beginPath();
+  ctx.moveTo(area.left, area.bottom);
+  ctx.lineTo(area.right + 20, area.bottom);
+  ctx.stroke();
+  // Y-axis
+  ctx.beginPath();
+  ctx.moveTo(area.left, area.bottom);
+  ctx.lineTo(area.left, area.top - 20);
+  ctx.stroke();
+
+  // Arrow heads
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  // X arrow
+  ctx.beginPath();
+  ctx.moveTo(area.right + 20, area.bottom);
+  ctx.lineTo(area.right + 10, area.bottom - 6);
+  ctx.lineTo(area.right + 10, area.bottom + 6);
+  ctx.fill();
+  // Y arrow
+  ctx.beginPath();
+  ctx.moveTo(area.left, area.top - 20);
+  ctx.lineTo(area.left - 6, area.top - 10);
+  ctx.lineTo(area.left + 6, area.top - 10);
+  ctx.fill();
+
+  // Tick labels
+  ctx.font = `400 ${Math.round(W*0.01)}px 'Inter', sans-serif`;
+  ctx.fillStyle = GRAY;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let i = 1; i <= 8; i++) {
+    const x = area.left + (i/9) * area.w;
+    ctx.fillText(i.toString(), x, area.bottom + 8);
+  }
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let i = 2; i <= 10; i+=2) {
+    const y = area.bottom - (i/11) * area.h;
+    ctx.fillText(i.toString(), area.left - 10, y);
+  }
+
+  // Axis labels
+  ctx.font = `600 ${Math.round(W*0.013)}px 'Inter', sans-serif`;
+  ctx.fillStyle = CYAN;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Home Size (sqft)', (area.left + area.right) / 2, area.bottom + 28);
+  ctx.save();
+  ctx.translate(area.left - 40, (area.top + area.bottom) / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('Price ($)', 0, 0);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawScatterPoints(area, progress, time) {
+  const pointsToDraw = Math.floor(progress * N * 1.5);
+  ctx.save();
+  for (let i = 0; i < Math.min(pointsToDraw, N); i++) {
+    const p = rawData[i];
+    const s = dataToScreen(p.x, p.y, area);
+    const pointAge = Math.max(0, Math.min(1, (progress * N * 1.5 - i) / 1.5));
+    const scale = easeOut(pointAge);
+    const r = (W * 0.005 + 1) * scale;
+
+    // Glow
+    ctx.shadowColor = CYAN;
+    ctx.shadowBlur = 15 * scale;
+
+    // Outer glow ring
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r + 3*scale, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(0,212,255,${0.15 * scale})`;
+    ctx.fill();
+
+    // Main dot
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, 0, Math.PI*2);
+    const grd = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
+    grd.addColorStop(0, '#ffffff');
+    grd.addColorStop(0.4, CYAN);
+    grd.addColorStop(1, 'rgba(0,212,255,0.6)');
+    ctx.fillStyle = grd;
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+  }
+  ctx.restore();
+}
+
+// --- 3. LINE FITTING ---
+function drawLineFitting(area, progress, time) {
+  if (progress <= 0) return;
+  ctx.save();
+
+  // Sweep: the line rotates from slope=-0.5 to bestM over progress 0->0.6
+  // Then stays at bestM for the rest
+  const sweepP = Math.min(progress / 0.5, 1);
+  const sweepEased = easeInOut(sweepP);
+
+  // Go through several wrong slopes then land on best
+  let currentM, currentB;
+  if (sweepP < 1) {
+    // Sweep through angles: start steep, go flat, then find best
+    const wrongSlopes = [-0.3, 2.5, 0.4, 1.8, 0.7, bestM];
+    const idx = Math.min(Math.floor(sweepEased * wrongSlopes.length), wrongSlopes.length - 1);
+    const subP = (sweepEased * wrongSlopes.length) - idx;
+    const fromM = idx > 0 ? wrongSlopes[idx-1] : wrongSlopes[0];
+    const toM = wrongSlopes[idx];
+    currentM = fromM + (toM - fromM) * easeInOut(Math.min(subP, 1));
+    currentB = (sumY - currentM * sumX) / N;
+  } else {
+    currentM = bestM;
+    currentB = bestB;
+  }
+
+  // Draw line
+  const lineAlpha = easeOut(Math.min(progress * 3, 1));
+  const x0 = 0, x1 = 9;
+  const y0 = currentM * x0 + currentB;
+  const y1 = currentM * x1 + currentB;
+  const s0 = dataToScreen(x0, y0, area);
+  const s1 = dataToScreen(x1, y1, area);
+
+  // Glowing line
+  ctx.shadowColor = GOLD;
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 3;
+  ctx.globalAlpha = lineAlpha;
+  ctx.beginPath();
+  ctx.moveTo(s0.x, s0.y);
+  ctx.lineTo(s1.x, s1.y);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Residuals (appear after line settles, progress > 0.55)
+  const residualP = Math.max(0, (progress - 0.55) / 0.25);
+  if (residualP > 0) {
+    const rAlpha = easeOut(Math.min(residualP, 1));
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < N; i++) {
+      const p = rawData[i];
+      const predicted = currentM * p.x + currentB;
+      const sP = dataToScreen(p.x, p.y, area);
+      const sPred = dataToScreen(p.x, predicted, area);
+      ctx.strokeStyle = `rgba(255,68,102,${0.6 * rAlpha})`;
+      ctx.beginPath();
+      ctx.moveTo(sP.x, sP.y);
+      ctx.lineTo(sPred.x, sPred.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Label: "Residuals" with arrow
+    if (rAlpha > 0.3) {
+      ctx.globalAlpha = rAlpha;
+      ctx.font = `600 ${Math.round(W*0.012)}px 'Inter', sans-serif`;
+      ctx.fillStyle = RED;
+      ctx.textAlign = 'left';
+      const labelP = rawData[10];
+      const labelS = dataToScreen(labelP.x, labelP.y, area);
+      ctx.fillText('Residuals', labelS.x + 20, labelS.y - 15);
+    }
+  }
+
+  ctx.restore();
+}
+
+// --- 4. EQUATION DISPLAY ---
+function drawEquation(progress, time) {
+  if (progress <= 0) return;
+  const fadeIn = easeOut(Math.min(progress * 2.5, 1));
+  const fadeOut = progress > 0.8 ? 1 - (progress-0.8)/0.2 : 1;
+  const alpha = fadeIn * Math.max(fadeOut, 0);
+  if (alpha <= 0) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Equation box on right side
+  const bx = W * 0.72;
+  const by = H * 0.18;
+  const bw = W * 0.24;
+  const bh = H * 0.28;
+
+  // Background panel
+  ctx.fillStyle = 'rgba(6,9,24,0.85)';
+  ctx.strokeStyle = CYAN_MED;
+  ctx.lineWidth = 1;
+  roundRect(ctx, bx, by, bw, bh, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  // Title
+  ctx.font = `700 ${Math.round(W*0.013)}px 'Orbitron', sans-serif`;
+  ctx.fillStyle = CYAN;
+  ctx.textAlign = 'center';
+  ctx.fillText('Best Fit Equation', bx + bw/2, by + 35);
+
+  // Main equation: y = mx + b
+  ctx.shadowColor = CYAN;
+  ctx.shadowBlur = 20;
+  ctx.font = `700 ${Math.round(W*0.028)}px 'Inter', sans-serif`;
+  const eqGrd = ctx.createLinearGradient(bx, by + bh/2, bx + bw, by + bh/2);
+  eqGrd.addColorStop(0, '#00d4ff');
+  eqGrd.addColorStop(0.5, '#ffffff');
+  eqGrd.addColorStop(1, '#00d4ff');
+  ctx.fillStyle = eqGrd;
+  ctx.fillText('y = mx + b', bx + bw/2, by + bh*0.45);
+  ctx.shadowBlur = 0;
+
+  // Computed values
+  const revealP = easeOut(Math.max(0, (progress - 0.3) / 0.4));
+  if (revealP > 0) {
+    ctx.globalAlpha = alpha * revealP;
+    ctx.font = `400 ${Math.round(W*0.014)}px 'Inter', sans-serif`;
+    ctx.fillStyle = GOLD;
+    ctx.fillText(`m = ${bestM.toFixed(3)}`, bx + bw*0.35, by + bh*0.7);
+    ctx.fillText(`b = ${bestB.toFixed(3)}`, bx + bw*0.65, by + bh*0.7);
+
+    // Full equation
+    ctx.font = `600 ${Math.round(W*0.015)}px 'Inter', sans-serif`;
+    ctx.fillStyle = WHITE;
+    ctx.fillText(`y = ${bestM.toFixed(2)}x + ${bestB.toFixed(2)}`, bx + bw/2, by + bh*0.88);
+  }
+
+  ctx.restore();
+}
+
+// --- 5. LOSS FUNCTION ---
+function drawLossFunction(progress, time) {
+  if (progress <= 0) return;
+  const fadeIn = easeOut(Math.min(progress * 2, 1));
+  const fadeOut = progress > 0.85 ? 1 - (progress-0.85)/0.15 : 1;
+  const alpha = fadeIn * Math.max(fadeOut, 0);
+  if (alpha <= 0) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Draw below the equation box on right side
+  const cx = W * 0.72 + W * 0.12;
+  const cy = H * 0.55;
+  const pw = W * 0.22;
+  const ph = H * 0.3;
+
+  // MSE Formula at top right
+  const formulaP = easeOut(Math.min(progress * 3, 1));
+  if (formulaP > 0) {
+    ctx.globalAlpha = alpha * formulaP;
+    ctx.font = `700 ${Math.round(W*0.012)}px 'Orbitron', sans-serif`;
+    ctx.fillStyle = CYAN;
+    ctx.textAlign = 'center';
+    ctx.fillText('Mean Squared Error', cx, cy - ph*0.65);
+
+    ctx.shadowColor = GOLD;
+    ctx.shadowBlur = 15;
+    ctx.font = `600 ${Math.round(W*0.018)}px 'Inter', sans-serif`;
+    ctx.fillStyle = GOLD;
+    ctx.fillText('MSE = (1/n) \u03A3 (y\u1D62 - \u0177\u1D62)\u00B2', cx, cy - ph*0.42);
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = alpha;
+  }
+
+  // Loss curve (U-shaped parabola)
+  const curveP = easeOut(Math.max(0, (progress - 0.2) / 0.4));
+  if (curveP > 0) {
+    ctx.globalAlpha = alpha * curveP;
+
+    // Axes for loss plot
+    const plotLeft = cx - pw/2;
+    const plotRight = cx + pw/2;
+    const plotTop = cy - ph*0.2;
+    const plotBottom = cy + ph*0.5;
+    const plotW = plotRight - plotLeft;
+    const plotH = plotBottom - plotTop;
+
+    // Small axes
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(plotLeft, plotBottom);
+    ctx.lineTo(plotRight, plotBottom);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(plotLeft, plotBottom);
+    ctx.lineTo(plotLeft, plotTop);
+    ctx.stroke();
+
+    // Labels
+    ctx.font = `400 ${Math.round(W*0.009)}px 'Inter', sans-serif`;
+    ctx.fillStyle = GRAY;
+    ctx.textAlign = 'center';
+    ctx.fillText('slope (m)', cx, plotBottom + 20);
+    ctx.save();
+    ctx.translate(plotLeft - 20, (plotTop + plotBottom)/2);
+    ctx.rotate(-Math.PI/2);
+    ctx.fillText('MSE', 0, 0);
+    ctx.restore();
+
+    // Draw parabola — MSE as function of slope
+    // Sample slopes from 0 to 2.2
+    const slopeMin = 0, slopeMax = 2.2;
+    const mseValues = [];
+    let mseMax = 0, mseMin = Infinity;
+    for (let i = 0; i <= 100; i++) {
+      const m = slopeMin + (slopeMax - slopeMin) * (i/100);
+      const v = mse(m);
+      mseValues.push({m, v});
+      if (v > mseMax) mseMax = v;
+      if (v < mseMin) mseMin = v;
+    }
+
+    // Gradient fill under curve
+    const grad = ctx.createLinearGradient(plotLeft, plotTop, plotLeft, plotBottom);
+    grad.addColorStop(0, 'rgba(0,212,255,0.15)');
+    grad.addColorStop(1, 'rgba(0,212,255,0.02)');
+
+    ctx.beginPath();
+    const drawCount = Math.floor(curveP * 101);
+    for (let i = 0; i < drawCount; i++) {
+      const sx = plotLeft + (mseValues[i].m - slopeMin) / (slopeMax - slopeMin) * plotW;
+      const sy = plotBottom - ((mseValues[i].v - mseMin) / (mseMax - mseMin)) * plotH * 0.9;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    // Fill
+    const lastDrawn = drawCount - 1;
+    if (lastDrawn >= 0) {
+      const lastX = plotLeft + (mseValues[lastDrawn].m - slopeMin) / (slopeMax - slopeMin) * plotW;
+      ctx.lineTo(lastX, plotBottom);
+      ctx.lineTo(plotLeft, plotBottom);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    // Curve stroke
+    ctx.beginPath();
+    for (let i = 0; i < drawCount; i++) {
+      const sx = plotLeft + (mseValues[i].m - slopeMin) / (slopeMax - slopeMin) * plotW;
+      const sy = plotBottom - ((mseValues[i].v - mseMin) / (mseMax - mseMin)) * plotH * 0.9;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.strokeStyle = CYAN;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = CYAN;
+    ctx.shadowBlur = 10;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Minimum dot
+    const minP = easeOut(Math.max(0, (progress - 0.55) / 0.2));
+    if (minP > 0) {
+      const minSx = plotLeft + (bestM - slopeMin) / (slopeMax - slopeMin) * plotW;
+      const minSy = plotBottom - ((mseMin) / (mseMax - mseMin)) * plotH * 0;
+      // Actually compute screen y for bestM
+      const bestMSE = mse(bestM);
+      const minScreenY = plotBottom - ((bestMSE - mseMin) / (mseMax - mseMin)) * plotH * 0.9;
+
+      ctx.beginPath();
+      ctx.arc(minSx, minScreenY, 6 * minP, 0, Math.PI*2);
+      ctx.fillStyle = GREEN;
+      ctx.shadowColor = GREEN;
+      ctx.shadowBlur = 15;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Label
+      ctx.font = `600 ${Math.round(W*0.009)}px 'Inter', sans-serif`;
+      ctx.fillStyle = GREEN;
+      ctx.textAlign = 'center';
+      ctx.fillText('minimum', minSx, minScreenY + 18);
+    }
+
+    ctx.globalAlpha = alpha;
+  }
+
+  ctx.restore();
+}
+
+// --- 6. GRADIENT DESCENT ---
+function drawGradientDescent(progress, time) {
+  if (progress <= 0) return;
+  const fadeIn = easeOut(Math.min(progress * 2, 1));
+  const fadeOut = progress > 0.85 ? 1 - (progress-0.85)/0.15 : 1;
+  const alpha = fadeIn * Math.max(fadeOut, 0);
+  if (alpha <= 0) return;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Full-width loss curve for this section
+  const plotLeft = W * 0.2;
+  const plotRight = W * 0.8;
+  const plotTop = H * 0.25;
+  const plotBottom = H * 0.78;
+  const plotW = plotRight - plotLeft;
+  const plotH = plotBottom - plotTop;
+
+  // Title
+  ctx.font = `700 ${Math.round(W*0.022)}px 'Orbitron', sans-serif`;
+  ctx.fillStyle = CYAN;
+  ctx.textAlign = 'center';
+  ctx.shadowColor = CYAN;
+  ctx.shadowBlur = 20;
+  ctx.fillText('Gradient Descent', W/2, H * 0.12);
+  ctx.shadowBlur = 0;
+
+  ctx.font = `300 ${Math.round(W*0.012)}px 'Inter', sans-serif`;
+  ctx.fillStyle = GRAY;
+  ctx.fillText('Finding the minimum by following the slope', W/2, H * 0.17);
+
+  // Axes
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(plotLeft, plotBottom);
+  ctx.lineTo(plotRight + 15, plotBottom);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(plotLeft, plotBottom + 5);
+  ctx.lineTo(plotLeft, plotTop - 15);
+  ctx.stroke();
+
+  ctx.font = `400 ${Math.round(W*0.011)}px 'Inter', sans-serif`;
+  ctx.fillStyle = GRAY;
+  ctx.textAlign = 'center';
+  ctx.fillText('Parameter (slope m)', (plotLeft+plotRight)/2, plotBottom + 35);
+  ctx.save();
+  ctx.translate(plotLeft - 35, (plotTop+plotBottom)/2);
+  ctx.rotate(-Math.PI/2);
+  ctx.fillText('Loss (MSE)', 0, 0);
+  ctx.restore();
+
+  // Loss curve
+  const slopeMin = -0.2, slopeMax = 2.4;
+  const mseValues = [];
+  let mseMax = 0, mseMinVal = Infinity;
+  for (let i = 0; i <= 200; i++) {
+    const m = slopeMin + (slopeMax - slopeMin) * (i/200);
+    const v = mse(m);
+    mseValues.push({m, v});
+    if (v > mseMax) mseMax = v;
+    if (v < mseMinVal) mseMinVal = v;
+  }
+
+  // Fill under curve
+  const grad = ctx.createLinearGradient(plotLeft, plotTop, plotLeft, plotBottom);
+  grad.addColorStop(0, 'rgba(0,212,255,0.08)');
+  grad.addColorStop(1, 'rgba(0,212,255,0.01)');
+  ctx.beginPath();
+  for (let i = 0; i <= 200; i++) {
+    const sx = plotLeft + (mseValues[i].m - slopeMin) / (slopeMax - slopeMin) * plotW;
+    const sy = plotBottom - ((mseValues[i].v - mseMinVal) / (mseMax - mseMinVal)) * plotH * 0.9;
+    if (i === 0) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  }
+  ctx.lineTo(plotRight, plotBottom);
+  ctx.lineTo(plotLeft, plotBottom);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Curve stroke
+  ctx.beginPath();
+  for (let i = 0; i <= 200; i++) {
+    const sx = plotLeft + (mseValues[i].m - slopeMin) / (slopeMax - slopeMin) * plotW;
+    const sy = plotBottom - ((mseValues[i].v - mseMinVal) / (mseMax - mseMinVal)) * plotH * 0.9;
+    if (i === 0) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  }
+  ctx.strokeStyle = CYAN_MED;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Gradient descent ball animation
+  // Steps: start at slope=2.1, descend to bestM
+  const steps = [2.1, 1.75, 1.50, 1.32, 1.20, 1.13, 1.09, 1.06, bestM + 0.01, bestM];
+  const stepP = progress * 1.2; // slightly faster
+  const currentStep = Math.min(stepP * steps.length, steps.length - 1);
+  const stepIdx = Math.floor(currentStep);
+  const stepFrac = currentStep - stepIdx;
+
+  let ballM;
+  if (stepIdx >= steps.length - 1) {
+    ballM = steps[steps.length - 1];
+  } else {
+    ballM = steps[stepIdx] + (steps[stepIdx+1] - steps[stepIdx]) * easeInOut(stepFrac);
+  }
+
+  const ballMSE = mse(ballM);
+  const ballSx = plotLeft + (ballM - slopeMin) / (slopeMax - slopeMin) * plotW;
+  const ballSy = plotBottom - ((ballMSE - mseMinVal) / (mseMax - mseMinVal)) * plotH * 0.9;
+
+  // Trail of previous positions
+  for (let i = 0; i <= Math.min(stepIdx, steps.length - 1); i++) {
+    const tm = steps[i];
+    const tv = mse(tm);
+    const tsx = plotLeft + (tm - slopeMin) / (slopeMax - slopeMin) * plotW;
+    const tsy = plotBottom - ((tv - mseMinVal) / (mseMax - mseMinVal)) * plotH * 0.9;
+
+    // Vertical dashed line to curve
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = `rgba(255,213,79,${0.15 + 0.05*i})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(tsx, tsy);
+    ctx.lineTo(tsx, plotBottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Trail dot
+    ctx.beginPath();
+    ctx.arc(tsx, tsy, 3, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(255,213,79,${0.3})`;
+    ctx.fill();
+  }
+
+  // Arrow between trail dots showing direction
+  if (stepIdx >= 1) {
+    for (let i = 0; i < Math.min(stepIdx, steps.length - 1); i++) {
+      const fromM = steps[i];
+      const toM = steps[i+1];
+      const fromV = mse(fromM);
+      const toV = mse(toM);
+      const fsx = plotLeft + (fromM - slopeMin) / (slopeMax - slopeMin) * plotW;
+      const fsy = plotBottom - ((fromV - mseMinVal) / (mseMax - mseMinVal)) * plotH * 0.9;
+      const tsx2 = plotLeft + (toM - slopeMin) / (slopeMax - slopeMin) * plotW;
+      const tsy2 = plotBottom - ((toV - mseMinVal) / (mseMax - mseMinVal)) * plotH * 0.9;
+
+      // Arrow
+      ctx.strokeStyle = `rgba(255,213,79,0.3)`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(fsx, fsy);
+      ctx.lineTo(tsx2, tsy2);
+      ctx.stroke();
+    }
+  }
+
+  // Main ball
+  ctx.shadowColor = GOLD;
+  ctx.shadowBlur = 25;
+  ctx.beginPath();
+  ctx.arc(ballSx, ballSy, 9, 0, Math.PI*2);
+  const ballGrd = ctx.createRadialGradient(ballSx, ballSy, 0, ballSx, ballSy, 9);
+  ballGrd.addColorStop(0, '#ffffff');
+  ballGrd.addColorStop(0.5, GOLD);
+  ballGrd.addColorStop(1, 'rgba(255,213,79,0.6)');
+  ctx.fillStyle = ballGrd;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Pulsing ring
+  const pulseR = 9 + 8 * Math.sin(performance.now() * 0.005);
+  ctx.beginPath();
+  ctx.arc(ballSx, ballSy, pulseR, 0, Math.PI*2);
+  ctx.strokeStyle = `rgba(255,213,79,${0.3 - 0.2 * Math.sin(performance.now()*0.005)})`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Label current value
+  ctx.font = `600 ${Math.round(W*0.01)}px 'Inter', sans-serif`;
+  ctx.fillStyle = GOLD;
+  ctx.textAlign = 'center';
+  ctx.fillText(`m = ${ballM.toFixed(3)}`, ballSx, ballSy - 22);
+
+  // "Step size shrinks" annotation
+  if (progress > 0.4) {
+    const annAlpha = easeOut(Math.min((progress - 0.4) / 0.2, 1));
+    ctx.globalAlpha = alpha * annAlpha;
+
+    // Arrow annotations showing decreasing step size
+    ctx.font = `600 ${Math.round(W*0.011)}px 'Inter', sans-serif`;
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.textAlign = 'right';
+    ctx.fillText('Step size decreases', plotRight - 10, plotTop + 20);
+    ctx.fillText('as we approach minimum', plotRight - 10, plotTop + 40);
+
+    // "Learning rate" badge
+    ctx.globalAlpha = alpha * annAlpha * 0.8;
+    const badgeX = plotRight - 85;
+    const badgeY = plotTop + 55;
+    ctx.fillStyle = 'rgba(0,212,255,0.1)';
+    roundRect(ctx, badgeX - 65, badgeY - 12, 130, 24, 6);
+    ctx.fill();
+    ctx.strokeStyle = CYAN_MED;
+    ctx.lineWidth = 1;
+    roundRect(ctx, badgeX - 65, badgeY - 12, 130, 24, 6);
+    ctx.stroke();
+    ctx.font = `400 ${Math.round(W*0.009)}px 'Inter', sans-serif`;
+    ctx.fillStyle = CYAN;
+    ctx.textAlign = 'center';
+    ctx.fillText('\u03B1 = learning rate', badgeX, badgeY + 4);
+  }
+
+  // Minimum label when ball reaches it
+  if (stepIdx >= steps.length - 2) {
+    const minAlpha = easeOut(Math.min((currentStep - (steps.length-2)) / 0.8, 1));
+    ctx.globalAlpha = alpha * minAlpha;
+
+    ctx.font = `700 ${Math.round(W*0.013)}px 'Orbitron', sans-serif`;
+    ctx.fillStyle = GREEN;
+    ctx.shadowColor = GREEN;
+    ctx.shadowBlur = 15;
+    ctx.textAlign = 'center';
+
+    const bestSx = plotLeft + (bestM - slopeMin) / (slopeMax - slopeMin) * plotW;
+    const bestMSEVal = mse(bestM);
+    const bestSy = plotBottom - ((bestMSEVal - mseMinVal) / (mseMax - mseMinVal)) * plotH * 0.9;
+    ctx.fillText('CONVERGED!', bestSx, bestSy - 35);
+
+    // Checkmark
+    ctx.font = `700 ${Math.round(W*0.025)}px 'Inter', sans-serif`;
+    ctx.fillText('\u2713', bestSx, bestSy - 55);
+    ctx.shadowBlur = 0;
+  }
+
+  ctx.restore();
+}
+
+// --- ROUNDED RECT UTILITY ---
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y);
+  ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r);
+  ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h);
+  ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r);
+  ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+}
+
+// --- Section transition overlay for scenes 5-6 ---
+function drawSceneTransition(progress) {
+  // Darken the scatter plot side when entering gradient descent full-screen mode
+  if (progress > 0) {
+    ctx.save();
+    ctx.globalAlpha = easeOut(Math.min(progress * 2, 1));
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+}
+
+// --- MAIN RENDER LOOP ---
+let startTime = null;
+
+function render(timestamp) {
+  if (!startTime) startTime = timestamp;
+  const elapsed = (timestamp - startTime) / 1000; // seconds
+  const time = elapsed % LOOP_DURATION;
+
+  drawBackground();
+  drawParticles(timestamp);
+
+  // Section progresses
+  const titleP    = sectionProgress('title', time);
+  const scatterP  = sectionProgress('scatter', time);
+  const lineFitP  = sectionProgress('lineFit', time);
+  const equationP = sectionProgress('equation', time);
+  const lossP     = sectionProgress('lossFn', time);
+  const gradDescP = sectionProgress('gradDesc', time);
+  const fadeOutP  = sectionProgress('fadeOut', time);
+
+  // --- Scene logic ---
+
+  // Title (Scene 1)
+  drawTitle(titleP);
+
+  // Scatter plot & line fitting (Scenes 2-5)
+  // These share the same plot area and layer on each other
+  const scatterActive = scatterP > 0 && gradDescP < 0.1;
+  if (scatterActive) {
+    const area = plotArea();
+    const scatterFadeOut = gradDescP > 0 ? 1 - gradDescP * 10 : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(scatterFadeOut, 0);
+
+    // Axes fade in
+    const axesAlpha = easeOut(Math.min(scatterP * 3, 1));
+    drawAxes(area, axesAlpha);
+
+    // Points
+    drawScatterPoints(area, scatterP, timestamp);
+
+    // Line fitting
+    drawLineFitting(area, lineFitP, timestamp);
+
+    ctx.restore();
+  }
+
+  // Equation display (appears alongside scatter, right side)
+  if (equationP > 0 && gradDescP < 0.1) {
+    const eqFadeExtra = gradDescP > 0 ? 1 - gradDescP*10 : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(eqFadeExtra, 0);
+    drawEquation(equationP, timestamp);
+    ctx.restore();
+  }
+
+  // Loss function (alongside scatter, right side)
+  if (lossP > 0 && gradDescP < 0.1) {
+    const lossFadeExtra = gradDescP > 0 ? 1 - gradDescP*10 : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(lossFadeExtra, 0);
+    drawLossFunction(lossP, timestamp);
+    ctx.restore();
+  }
+
+  // Gradient descent (full-screen takeover)
+  if (gradDescP > 0) {
+    // Transition: first darken everything, then show gradient descent
+    const transP = Math.min(gradDescP * 8, 1); // fast transition
+    drawSceneTransition(transP);
+    drawGradientDescent(gradDescP, timestamp);
+  }
+
+  // Final fade out to black before loop
+  if (fadeOutP > 0) {
+    ctx.save();
+    ctx.globalAlpha = easeIn(fadeOutP);
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // Subtle vignette always
+  drawVignette();
+
+  requestAnimationFrame(render);
+}
+
+function drawVignette() {
+  const grd = ctx.createRadialGradient(W/2, H/2, W*0.25, W/2, H/2, W*0.75);
+  grd.addColorStop(0, 'rgba(6,9,24,0)');
+  grd.addColorStop(1, 'rgba(6,9,24,0.5)');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// --- START ---
+requestAnimationFrame(render);
+
+</script>
+</body>
+</html>

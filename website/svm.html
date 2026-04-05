@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support Vector Machine - Visual Explainer</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #060918;
+    overflow: hidden;
+    font-family: 'Inter', sans-serif;
+    color: #e0e0e0;
+  }
+  canvas {
+    display: block;
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw; height: 100vh;
+  }
+  #backBtn {
+    position: fixed;
+    top: 24px; left: 28px;
+    z-index: 100;
+    background: rgba(168,85,247,0.12);
+    border: 1px solid rgba(168,85,247,0.35);
+    color: #c4a6f0;
+    font-family: 'Inter', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 10px 22px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.3s;
+    text-decoration: none;
+    display: inline-block;
+    backdrop-filter: blur(6px);
+  }
+  #backBtn:hover {
+    background: rgba(168,85,247,0.28);
+    border-color: rgba(168,85,247,0.7);
+    color: #fff;
+    box-shadow: 0 0 18px rgba(168,85,247,0.3);
+  }
+</style>
+</head>
+<body>
+<a id="backBtn" href="index.html">&larr; Back</a>
+<canvas id="c"></canvas>
+<script>
+// =====================================================================
+// SVM ANIMATED EXPLAINER - LEGENDARY EDITION
+// =====================================================================
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// Hi-DPI support
+let W, H, dpr;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ---- COLORS ----
+const BG       = '#060918';
+const PRIMARY  = '#a855f7';
+const CLASS_A  = '#ff00d4';  // magenta
+const CLASS_B  = '#00d4ff';  // cyan
+const WHITE    = '#e8eaf6';
+const DIM      = '#5a5a7a';
+
+// ---- EASING ----
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function easeInOutCubic(t) { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2; }
+function easeOutBack(t) { const c1=1.70158, c3=c1+1; return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2); }
+function easeOutElastic(t) {
+  if (t===0||t===1) return t;
+  return Math.pow(2,-10*t)*Math.sin((t*10-0.75)*(2*Math.PI)/3)+1;
+}
+function lerp(a,b,t){ return a+(b-a)*t; }
+function clamp01(t){ return Math.max(0,Math.min(1,t)); }
+
+// ---- PARTICLES ----
+const particles = [];
+for (let i = 0; i < 90; i++) {
+  particles.push({
+    x: Math.random()*2000, y: Math.random()*1200,
+    vx: (Math.random()-0.5)*0.15, vy: (Math.random()-0.5)*0.15,
+    r: Math.random()*1.5+0.3,
+    a: Math.random()*0.3+0.05,
+    color: Math.random()>0.5 ? PRIMARY : (Math.random()>0.5 ? CLASS_A : CLASS_B)
+  });
+}
+function drawParticles() {
+  for (const p of particles) {
+    p.x += p.vx; p.y += p.vy;
+    if (p.x<0) p.x=W; if (p.x>W) p.x=0;
+    if (p.y<0) p.y=H; if (p.y>H) p.y=0;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = p.a;
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---- GLOW HELPERS ----
+function glowCircle(x, y, r, color, alpha) {
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, 'transparent');
+  ctx.globalAlpha = alpha || 0.5;
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI*2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawGlowingText(text, x, y, font, color, glowColor, glowSize, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha != null ? alpha : 1;
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (glowSize > 0) {
+    ctx.shadowColor = glowColor || color;
+    ctx.shadowBlur = glowSize;
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  // Double pass for stronger glow
+  if (glowSize > 10) {
+    ctx.fillText(text, x, y);
+  }
+  ctx.restore();
+}
+
+function drawLine(x1,y1,x2,y2,color,width,alpha,dash) {
+  ctx.save();
+  ctx.globalAlpha = alpha||1;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width||2;
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath();
+  ctx.moveTo(x1,y1);
+  ctx.lineTo(x2,y2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDataPoint(x, y, color, radius, alpha, ring, ringColor, ringAlpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha || 1;
+  // Outer glow
+  glowCircle(x, y, radius*3.5, color, 0.12 * (alpha||1));
+  // Core
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI*2);
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 12;
+  ctx.fill();
+  // Inner bright core
+  ctx.beginPath();
+  ctx.arc(x, y, radius*0.45, 0, Math.PI*2);
+  ctx.fillStyle = '#fff';
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 0.5 * (alpha||1);
+  ctx.fill();
+  // Optional ring (for support vectors)
+  if (ring) {
+    ctx.globalAlpha = ringAlpha || 0.9;
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 6, 0, Math.PI*2);
+    ctx.strokeStyle = ringColor || '#ffd700';
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = ringColor || '#ffd700';
+    ctx.shadowBlur = 15;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 12, 0, Math.PI*2);
+    ctx.strokeStyle = ringColor || '#ffd700';
+    ctx.lineWidth = 1;
+    ctx.shadowBlur = 8;
+    ctx.globalAlpha = (ringAlpha||0.9)*0.4;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---- DATA GENERATION ----
+// Seed random for consistency
+let seed = 42;
+function seededRandom() {
+  seed = (seed * 16807 + 0) % 2147483647;
+  return seed / 2147483647;
+}
+
+// Class A points (left cluster)
+const classA = [];
+const classB = [];
+seed = 42;
+for (let i = 0; i < 18; i++) {
+  classA.push({
+    x: -2.2 + seededRandom()*1.8 - 0.9,
+    y: seededRandom()*3.2 - 1.6
+  });
+}
+for (let i = 0; i < 18; i++) {
+  classB.push({
+    x: 2.2 + seededRandom()*1.8 - 0.9,
+    y: seededRandom()*3.2 - 1.6
+  });
+}
+
+// Make sure some points are close to the boundary (support vectors)
+classA[0] = { x: -0.7, y: -0.4 };
+classA[1] = { x: -0.8, y: 0.6 };
+classA[2] = { x: -0.9, y: -1.0 };
+classB[0] = { x: 0.7, y: 0.3 };
+classB[1] = { x: 0.8, y: -0.5 };
+classB[2] = { x: 0.9, y: 1.1 };
+
+// Support vector indices
+const svA = [0, 1, 2];
+const svB = [0, 1, 2];
+
+// Data coordinate to screen
+function dataToScreen(dx, dy) {
+  const cx = W * 0.5;
+  const cy = H * 0.52;
+  const scale = Math.min(W, H) * 0.13;
+  return { x: cx + dx * scale, y: cy + dy * scale };
+}
+
+// ---- NON-LINEAR DATA (kernel trick) ----
+const innerRing = [];
+const outerRing = [];
+seed = 99;
+for (let i = 0; i < 22; i++) {
+  const ang = (i / 22) * Math.PI * 2 + seededRandom() * 0.3;
+  const r = 0.6 + seededRandom() * 0.4;
+  innerRing.push({ x: Math.cos(ang)*r, y: Math.sin(ang)*r });
+}
+for (let i = 0; i < 30; i++) {
+  const ang = (i / 30) * Math.PI * 2 + seededRandom() * 0.2;
+  const r = 2.0 + seededRandom() * 0.8;
+  outerRing.push({ x: Math.cos(ang)*r, y: Math.sin(ang)*r });
+}
+
+// ---- SEPARATING LINES (hyperplanes) ----
+// Line defined by angle and offset: y = mx + b in data space
+const badLines = [
+  { angle: -25, offset: 0.3 },  // tilted
+  { angle: 15, offset: -0.2 },  // other tilt
+  { angle: -5, offset: 0.5 },   // shifted
+];
+const bestLine = { angle: 2, offset: 0 }; // nearly vertical, centered
+
+function lineEndpoints(lineObj, extent) {
+  const rad = lineObj.angle * Math.PI / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const ext = extent || 5;
+  // Line perpendicular direction
+  return {
+    x1: -sin * ext + lineObj.offset * cos,
+    y1:  cos * ext + lineObj.offset * sin,
+    x2:  sin * ext + lineObj.offset * cos,
+    y2: -cos * ext + lineObj.offset * sin,
+  };
+}
+
+// ---- ANIMATION TIMELINE ----
+// Section timings (in seconds)
+const SECTIONS = [
+  { name: 'title',         start: 0,    end: 3.5  },
+  { name: 'twoclasses',    start: 3.5,  end: 7.5  },
+  { name: 'manylines',     start: 7.5,  end: 13.5 },
+  { name: 'maxmargin',     start: 13.5, end: 19.5 },
+  { name: 'supportvec',    start: 19.5, end: 25.5 },
+  { name: 'kernel',        start: 25.5, end: 35   },
+  { name: 'fade_to_loop',  start: 35,   end: 37   },
+];
+const TOTAL_DURATION = 37;
+
+let globalTime = 0;
+let lastTimestamp = null;
+
+function sectionProgress(name) {
+  const s = SECTIONS.find(s => s.name === name);
+  if (!s) return 0;
+  return clamp01((globalTime - s.start) / (s.end - s.start));
+}
+
+function timeInSection(name) {
+  const s = SECTIONS.find(s => s.name === name);
+  if (!s) return -1;
+  return globalTime - s.start;
+}
+
+// ===================== RENDERING =====================
+
+function drawBackground() {
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle radial vignette
+  const grad = ctx.createRadialGradient(W/2, H/2, H*0.2, W/2, H/2, H*0.9);
+  grad.addColorStop(0, 'transparent');
+  grad.addColorStop(1, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle grid
+  ctx.save();
+  ctx.strokeStyle = 'rgba(168,85,247,0.03)';
+  ctx.lineWidth = 1;
+  const gridSize = 60;
+  for (let x = 0; x < W; x += gridSize) {
+    ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += gridSize) {
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---- SECTION 1: TITLE ----
+function drawTitle() {
+  const p = sectionProgress('title');
+  if (p <= 0) return;
+
+  const fadeOut = globalTime > 3 ? clamp01((3.5 - globalTime)/0.5) : 1;
+  const alpha = easeOutCubic(clamp01(p * 3)) * fadeOut;
+
+  // Big glow behind title
+  const pulse = 0.9 + Math.sin(globalTime * 2) * 0.1;
+  glowCircle(W/2, H/2 - 30, 280 * pulse, PRIMARY, 0.08 * alpha);
+  glowCircle(W/2, H/2 - 30, 160 * pulse, PRIMARY, 0.12 * alpha);
+
+  // Title text
+  const titleScale = easeOutBack(clamp01(p * 2.5));
+  ctx.save();
+  ctx.translate(W/2, H/2 - 30);
+  ctx.scale(titleScale, titleScale);
+  drawGlowingText('SUPPORT VECTOR', 0, -40, "900 62px 'Orbitron'", WHITE, PRIMARY, 40, alpha);
+  drawGlowingText('MACHINE', 0, 40, "900 72px 'Orbitron'", PRIMARY, PRIMARY, 50, alpha);
+  ctx.restore();
+
+  // Subtitle
+  const subAlpha = easeOutCubic(clamp01((p - 0.4) * 2.5)) * fadeOut;
+  drawGlowingText('Finding the Optimal Decision Boundary', W/2, H/2 + 100,
+    "300 24px 'Inter'", DIM, PRIMARY, 0, subAlpha);
+
+  // Decorative lines
+  const lineW = 200 * easeOutCubic(clamp01((p-0.3)*3));
+  drawLine(W/2 - lineW, H/2 + 70, W/2 + lineW, H/2 + 70, PRIMARY, 1, 0.3*alpha);
+}
+
+// ---- SECTION 2: TWO CLASSES ----
+function drawTwoClasses() {
+  const p = sectionProgress('twoclasses');
+  if (p <= 0 && globalTime < 7.5) return;
+
+  // This section's visuals persist into later sections
+  const sectionActive = globalTime >= 3.5 && globalTime < 25.5;
+  if (!sectionActive) return;
+
+  const fadeIn = easeOutCubic(clamp01(p * 2));
+  const globalFade = globalTime > 25 ? clamp01((25.5 - globalTime)/0.5) : 1;
+  const alpha = fadeIn * globalFade;
+
+  // Section label
+  if (p > 0 && p < 1) {
+    const labelAlpha = easeOutCubic(clamp01(p*3)) * clamp01((1-p)*4);
+    drawGlowingText('Two Classes of Data', W/2, H*0.08,
+      "700 36px 'Orbitron'", WHITE, PRIMARY, 20, labelAlpha);
+  }
+
+  // Draw class labels
+  if (alpha > 0.01) {
+    const labelFade = easeOutCubic(clamp01((p-0.3)*3)) * globalFade;
+    drawGlowingText('Class A', W*0.25, H*0.1, "600 22px 'Inter'", CLASS_A, CLASS_A, 10, labelFade * 0.8);
+    drawGlowingText('Class B', W*0.75, H*0.1, "600 22px 'Inter'", CLASS_B, CLASS_B, 10, labelFade * 0.8);
+  }
+
+  // Draw data points with stagger
+  for (let i = 0; i < classA.length; i++) {
+    const delay = i * 0.04;
+    const pointAlpha = easeOutElastic(clamp01((p - delay) * 3)) * globalFade;
+    if (pointAlpha <= 0) continue;
+    const s = dataToScreen(classA[i].x, classA[i].y);
+    const isSV = svA.includes(i);
+    const showRing = globalTime >= 20 && isSV;
+    const ringAlpha = showRing ? easeOutCubic(clamp01((globalTime - 20.5 - svA.indexOf(i)*0.3)/0.8)) * globalFade : 0;
+    drawDataPoint(s.x, s.y, CLASS_A, 8, pointAlpha, showRing && ringAlpha > 0, '#ffd700', ringAlpha);
+  }
+  for (let i = 0; i < classB.length; i++) {
+    const delay = i * 0.04;
+    const pointAlpha = easeOutElastic(clamp01((p - 0.1 - delay) * 3)) * globalFade;
+    if (pointAlpha <= 0) continue;
+    const s = dataToScreen(classB[i].x, classB[i].y);
+    const isSV = svB.includes(i);
+    const showRing = globalTime >= 20 && isSV;
+    const ringAlpha = showRing ? easeOutCubic(clamp01((globalTime - 21 - svB.indexOf(i)*0.3)/0.8)) * globalFade : 0;
+    drawDataPoint(s.x, s.y, CLASS_B, 8, pointAlpha, showRing && ringAlpha > 0, '#ffd700', ringAlpha);
+  }
+}
+
+// ---- SECTION 3: MANY LINES ----
+function drawManyLines() {
+  const p = sectionProgress('manylines');
+  if (p <= 0) return;
+
+  const fadeOut = globalTime > 13 ? clamp01((13.5 - globalTime)/0.5) : 1;
+
+  // Title
+  const titleAlpha = easeOutCubic(clamp01(p*3)) * fadeOut;
+  drawGlowingText('Which line is best?', W/2, H*0.08,
+    "700 36px 'Orbitron'", WHITE, PRIMARY, 20, titleAlpha);
+
+  // Draw bad lines one by one
+  for (let i = 0; i < badLines.length; i++) {
+    const lineDelay = 0.15 + i * 0.2;
+    const lineAlpha = easeOutCubic(clamp01((p - lineDelay) * 3)) * fadeOut;
+    if (lineAlpha <= 0) continue;
+
+    const ep = lineEndpoints(badLines[i], 6);
+    const s1 = dataToScreen(ep.x1, ep.y1);
+    const s2 = dataToScreen(ep.x2, ep.y2);
+
+    // Glow behind line
+    ctx.save();
+    ctx.strokeStyle = DIM;
+    ctx.lineWidth = 6;
+    ctx.globalAlpha = lineAlpha * 0.15;
+    ctx.shadowColor = DIM;
+    ctx.shadowBlur = 20;
+    ctx.beginPath(); ctx.moveTo(s1.x,s1.y); ctx.lineTo(s2.x,s2.y); ctx.stroke();
+    ctx.restore();
+
+    drawLine(s1.x, s1.y, s2.x, s2.y, DIM, 2, lineAlpha * 0.7);
+
+    // Question mark near each line
+    const mx = (s1.x+s2.x)/2, my = (s1.y+s2.y)/2;
+    drawGlowingText('?', mx + 20, my - 15, "700 20px 'Inter'", '#ff6b6b', '#ff6b6b', 8, lineAlpha*0.6);
+  }
+}
+
+// ---- SECTION 4: MAXIMUM MARGIN ----
+function drawMaxMargin() {
+  const p = sectionProgress('maxmargin');
+  if (p <= 0) return;
+
+  const sectionEnd = globalTime > 25 ? clamp01((25.5 - globalTime)/0.5) : 1;
+  const fadeIn = easeOutCubic(clamp01(p * 2));
+  const alpha = fadeIn * sectionEnd;
+
+  // Title
+  if (p < 1) {
+    const titleAlpha = easeOutCubic(clamp01((p-0.05)*4)) * clamp01((1-p)*3) * sectionEnd;
+    drawGlowingText('Maximize the Margin!', W/2, H*0.08,
+      "700 36px 'Orbitron'", '#ffd700', '#ffd700', 25, titleAlpha);
+  }
+
+  // Best line
+  const ep = lineEndpoints(bestLine, 6);
+  const s1 = dataToScreen(ep.x1, ep.y1);
+  const s2 = dataToScreen(ep.x2, ep.y2);
+
+  // Line glow
+  ctx.save();
+  ctx.strokeStyle = PRIMARY;
+  ctx.lineWidth = 8;
+  ctx.globalAlpha = alpha * 0.2;
+  ctx.shadowColor = PRIMARY;
+  ctx.shadowBlur = 30;
+  ctx.beginPath(); ctx.moveTo(s1.x,s1.y); ctx.lineTo(s2.x,s2.y); ctx.stroke();
+  ctx.restore();
+
+  drawLine(s1.x, s1.y, s2.x, s2.y, PRIMARY, 3, alpha);
+
+  // Margin boundaries (dashed)
+  const marginExpand = easeOutCubic(clamp01((p - 0.3) * 2.5));
+  const marginDist = 0.7 * marginExpand;
+
+  if (marginExpand > 0) {
+    const rad = bestLine.angle * Math.PI / 180;
+    const nx = Math.cos(rad), ny = Math.sin(rad);
+
+    for (const side of [-1, 1]) {
+      const ox = side * marginDist * nx;
+      const oy = side * marginDist * ny;
+      const mep = lineEndpoints({ angle: bestLine.angle, offset: bestLine.offset + side * marginDist }, 6);
+      const ms1 = dataToScreen(mep.x1, mep.y1);
+      const ms2 = dataToScreen(mep.x2, mep.y2);
+      drawLine(ms1.x, ms1.y, ms2.x, ms2.y, PRIMARY, 1.5, alpha * 0.5, [8, 6]);
+    }
+
+    // Margin fill (subtle purple glow area between dashed lines)
+    const fillAlpha = easeOutCubic(clamp01((p - 0.5) * 3)) * sectionEnd;
+    if (fillAlpha > 0) {
+      const leftLine = lineEndpoints({ angle: bestLine.angle, offset: bestLine.offset - marginDist }, 6);
+      const rightLine = lineEndpoints({ angle: bestLine.angle, offset: bestLine.offset + marginDist }, 6);
+      const ls1 = dataToScreen(leftLine.x1, leftLine.y1);
+      const ls2 = dataToScreen(leftLine.x2, leftLine.y2);
+      const rs1 = dataToScreen(rightLine.x1, rightLine.y1);
+      const rs2 = dataToScreen(rightLine.x2, rightLine.y2);
+
+      ctx.save();
+      ctx.globalAlpha = fillAlpha * 0.08;
+      ctx.fillStyle = PRIMARY;
+      ctx.beginPath();
+      ctx.moveTo(ls1.x, ls1.y);
+      ctx.lineTo(ls2.x, ls2.y);
+      ctx.lineTo(rs2.x, rs2.y);
+      ctx.lineTo(rs1.x, rs1.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Second pass for stronger center
+      ctx.globalAlpha = fillAlpha * 0.05;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Margin arrows (double headed)
+    if (marginExpand > 0.5) {
+      const arrowAlpha = easeOutCubic(clamp01((marginExpand - 0.5) * 2)) * sectionEnd;
+      const center = dataToScreen(0, 1.8);
+      const halfW = marginDist * Math.min(W,H) * 0.13;
+      // Arrow line
+      drawLine(center.x - halfW, center.y, center.x + halfW, center.y, '#ffd700', 2, arrowAlpha * 0.7);
+      // Arrow heads
+      ctx.save();
+      ctx.globalAlpha = arrowAlpha * 0.7;
+      ctx.fillStyle = '#ffd700';
+      // Left arrow head
+      ctx.beginPath();
+      ctx.moveTo(center.x - halfW, center.y);
+      ctx.lineTo(center.x - halfW + 8, center.y - 5);
+      ctx.lineTo(center.x - halfW + 8, center.y + 5);
+      ctx.closePath(); ctx.fill();
+      // Right arrow head
+      ctx.beginPath();
+      ctx.moveTo(center.x + halfW, center.y);
+      ctx.lineTo(center.x + halfW - 8, center.y - 5);
+      ctx.lineTo(center.x + halfW - 8, center.y + 5);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+
+      drawGlowingText('margin', center.x, center.y - 18, "600 16px 'Inter'", '#ffd700', '#ffd700', 6, arrowAlpha*0.8);
+    }
+  }
+}
+
+// ---- SECTION 5: SUPPORT VECTORS ----
+function drawSupportVectors() {
+  const p = sectionProgress('supportvec');
+  if (p <= 0) return;
+
+  const fadeOut = globalTime > 25 ? clamp01((25.5 - globalTime)/0.5) : 1;
+
+  // Title
+  const titleAlpha = easeOutCubic(clamp01(p*3)) * fadeOut;
+  drawGlowingText('Support Vectors', W/2, H*0.08,
+    "700 36px 'Orbitron'", '#ffd700', '#ffd700', 25, titleAlpha);
+
+  // Subtitle
+  const subAlpha = easeOutCubic(clamp01((p-0.3)*3)) * fadeOut;
+  drawGlowingText('Only these points define the boundary', W/2, H*0.14,
+    "300 20px 'Inter'", DIM, PRIMARY, 0, subAlpha);
+
+  // Annotation lines from label to support vectors
+  if (p > 0.5) {
+    const annAlpha = easeOutCubic(clamp01((p-0.5)*3)) * fadeOut;
+
+    // Draw label with pointer to one SV
+    const sv = dataToScreen(classA[0].x, classA[0].y);
+    const labelX = sv.x - 80;
+    const labelY = sv.y - 60;
+
+    ctx.save();
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = annAlpha * 0.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(labelX + 50, labelY + 10);
+    ctx.lineTo(sv.x, sv.y - 14);
+    ctx.stroke();
+    ctx.restore();
+
+    drawGlowingText('Support Vector', labelX, labelY, "600 14px 'Inter'", '#ffd700', '#ffd700', 8, annAlpha*0.7);
+
+    // Dim non-support-vector points
+    // We re-draw them dimmed on top - the effect is achieved by the ring highlight on SVs already
+  }
+}
+
+// ---- SECTION 6: KERNEL TRICK ----
+function drawKernelTrick() {
+  const p = sectionProgress('kernel');
+  if (p <= 0) return;
+
+  const fadeOut = globalTime > 34.5 ? clamp01((35 - globalTime)/0.5) : 1;
+  const alpha = easeOutCubic(clamp01(p * 2)) * fadeOut;
+
+  // Phase timings within this section (0 to 1)
+  const phase2D = clamp01(p * 3);          // Show 2D non-separable (0 - 0.33)
+  const phase3D = clamp01((p - 0.25) * 2.5); // Transform to 3D (0.25 - 0.65)
+  const phasePlane = clamp01((p - 0.5) * 3);  // Show separating plane (0.5 - 0.83)
+  const phaseBack = clamp01((p - 0.75) * 4);  // Project back to 2D (0.75 - 1.0)
+
+  const cx = W / 2;
+  const cy = H / 2 + 20;
+  const scale = Math.min(W, H) * 0.1;
+
+  // Title
+  const titleAlpha = easeOutCubic(clamp01(p*3)) * fadeOut;
+  drawGlowingText('The Kernel Trick', W/2, H*0.06,
+    "700 36px 'Orbitron'", PRIMARY, PRIMARY, 25, titleAlpha);
+
+  // Subtitle changes based on phase
+  let subtitle = 'Non-linearly separable data';
+  if (phase3D > 0.5) subtitle = 'Map to higher dimension';
+  if (phasePlane > 0.5) subtitle = 'Linearly separable in 3D!';
+  if (phaseBack > 0.5) subtitle = 'Circular decision boundary in 2D';
+
+  drawGlowingText(subtitle, W/2, H*0.12,
+    "300 20px 'Inter'", DIM, PRIMARY, 0, titleAlpha * 0.8);
+
+  // 3D transformation parameters
+  const liftAmount = easeInOutCubic(phase3D) * (1 - easeInOutCubic(phaseBack));
+  const rotX = 0.5 * liftAmount;  // tilt for 3D perspective
+  const rotY = 0.3 * liftAmount;
+
+  // Isometric projection helpers
+  function project3D(x, y, z) {
+    // Apply rotation for isometric-ish view
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+    const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+
+    let px = x * cosY - z * sinY;
+    let py = y * cosX + (x * sinY + z * cosY) * sinX;
+
+    return {
+      x: cx + px * scale,
+      y: cy - py * scale
+    };
+  }
+
+  // Draw grid floor in 3D
+  if (liftAmount > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.08 * liftAmount;
+    ctx.strokeStyle = PRIMARY;
+    ctx.lineWidth = 0.5;
+    for (let i = -3; i <= 3; i++) {
+      const a = project3D(i, 0, -3);
+      const b = project3D(i, 0, 3);
+      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+      const c = project3D(-3, 0, i);
+      const d = project3D(3, 0, i);
+      ctx.beginPath(); ctx.moveTo(c.x,c.y); ctx.lineTo(d.x,d.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Separating plane in 3D
+  if (phasePlane > 0 && liftAmount > 0.3) {
+    const planeAlpha = easeOutCubic(phasePlane) * alpha * (1 - easeInOutCubic(phaseBack));
+    const planeZ = 1.2;
+    const ext = 2.8;
+    const corners = [
+      project3D(-ext, -ext, planeZ),
+      project3D(ext, -ext, planeZ),
+      project3D(ext, ext, planeZ),
+      project3D(-ext, ext, planeZ),
+    ];
+    ctx.save();
+    ctx.globalAlpha = planeAlpha * 0.12;
+    ctx.fillStyle = '#ffd700';
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = planeAlpha * 0.4;
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    drawGlowingText('Separating hyperplane', corners[1].x + 30, corners[1].y - 10,
+      "600 14px 'Inter'", '#ffd700', '#ffd700', 8, planeAlpha * 0.7);
+  }
+
+  // Circular decision boundary in 2D (when projecting back)
+  if (phaseBack > 0.3) {
+    const circAlpha = easeOutCubic(clamp01((phaseBack - 0.3) * 2)) * alpha;
+    const circR = 1.3 * scale;
+
+    // Glow inside circle
+    glowCircle(cx, cy, circR, CLASS_A, circAlpha * 0.06);
+
+    ctx.save();
+    ctx.globalAlpha = circAlpha * 0.6;
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = '#ffd700';
+    ctx.shadowBlur = 15;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, circR, 0, Math.PI*2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw inner ring points (Class A - magenta)
+  for (let i = 0; i < innerRing.length; i++) {
+    const delay = i * 0.015;
+    const ptAlpha = easeOutElastic(clamp01((phase2D - delay) * 4)) * alpha;
+    if (ptAlpha <= 0) continue;
+
+    const pt = innerRing[i];
+    const r = Math.sqrt(pt.x*pt.x + pt.y*pt.y);
+    const z = liftAmount * r * r * 0.8; // kernel: phi(x) = ||x||^2
+
+    const s = project3D(pt.x, -pt.y, z);
+    drawDataPoint(s.x, s.y, CLASS_A, 6, ptAlpha, false);
+  }
+
+  // Draw outer ring points (Class B - cyan)
+  for (let i = 0; i < outerRing.length; i++) {
+    const delay = i * 0.012;
+    const ptAlpha = easeOutElastic(clamp01((phase2D - 0.05 - delay) * 4)) * alpha;
+    if (ptAlpha <= 0) continue;
+
+    const pt = outerRing[i];
+    const r = Math.sqrt(pt.x*pt.x + pt.y*pt.y);
+    const z = liftAmount * r * r * 0.8;
+
+    const s = project3D(pt.x, -pt.y, z);
+    drawDataPoint(s.x, s.y, CLASS_B, 6, ptAlpha, false);
+  }
+
+  // Phase labels
+  if (phase2D > 0.1 && phase3D < 0.3) {
+    drawGlowingText('No straight line can separate these!', cx, cy + scale*3.2,
+      "600 18px 'Inter'", '#ff6b6b', '#ff6b6b', 10, alpha * easeOutCubic(phase2D) * clamp01((0.3-phase3D)*5));
+  }
+
+  // Phi transformation arrow
+  if (phase3D > 0.1 && phase3D < 0.9 && phaseBack < 0.5) {
+    const arrowAlpha = alpha * Math.min(easeOutCubic(clamp01((phase3D-0.1)*3)), clamp01((0.9-phase3D)*5)) * clamp01((0.5-phaseBack)*3);
+    const arrowX = cx + scale * 3.5;
+    const arrowY = cy - scale * 1;
+
+    drawGlowingText('\u03C6(x) = (x, ||x||\u00B2)', arrowX, arrowY,
+      "600 18px 'Inter'", PRIMARY, PRIMARY, 12, arrowAlpha);
+    // Up arrow
+    ctx.save();
+    ctx.globalAlpha = arrowAlpha * 0.6;
+    ctx.strokeStyle = PRIMARY;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(arrowX, arrowY + 15);
+    ctx.lineTo(arrowX, arrowY + 50);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(arrowX, arrowY + 15);
+    ctx.lineTo(arrowX - 6, arrowY + 25);
+    ctx.moveTo(arrowX, arrowY + 15);
+    ctx.lineTo(arrowX + 6, arrowY + 25);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// ---- FADE TO LOOP ----
+function drawFadeToLoop() {
+  const p = sectionProgress('fade_to_loop');
+  if (p <= 0) return;
+  ctx.fillStyle = BG;
+  ctx.globalAlpha = easeInOutCubic(p);
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+}
+
+// ===================== MAIN LOOP =====================
+function frame(timestamp) {
+  if (lastTimestamp === null) lastTimestamp = timestamp;
+  const dt = (timestamp - lastTimestamp) / 1000;
+  lastTimestamp = timestamp;
+
+  globalTime += dt;
+  if (globalTime >= TOTAL_DURATION) {
+    globalTime = 0;
+  }
+
+  // Clear
+  drawBackground();
+  drawParticles();
+
+  // Draw sections (order matters for layering)
+  drawTitle();
+  drawTwoClasses();
+  drawManyLines();
+  drawMaxMargin();
+  drawSupportVectors();
+  drawKernelTrick();
+  drawFadeToLoop();
+
+  // Progress bar at bottom
+  const barW = W * 0.6;
+  const barX = (W - barW) / 2;
+  const barY = H - 18;
+  ctx.fillStyle = 'rgba(168,85,247,0.1)';
+  ctx.fillRect(barX, barY, barW, 3);
+  ctx.fillStyle = PRIMARY;
+  ctx.globalAlpha = 0.5;
+  ctx.fillRect(barX, barY, barW * (globalTime / TOTAL_DURATION), 3);
+  ctx.globalAlpha = 1;
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

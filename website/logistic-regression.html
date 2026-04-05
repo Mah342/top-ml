@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Logistic Regression — Animated Explainer</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #060918;
+  font-family: 'Inter', sans-serif;
+  color: #e0e0f0;
+}
+
+canvas#bg { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+canvas#main { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+
+.back-btn {
+  position: fixed; top: 24px; left: 28px; z-index: 100;
+  font-family: 'Inter', sans-serif; font-weight: 600; font-size: 15px;
+  color: #ff00d4; background: rgba(255,0,212,0.08);
+  border: 1.5px solid rgba(255,0,212,0.35);
+  padding: 8px 20px; border-radius: 8px;
+  text-decoration: none; transition: all 0.3s;
+  backdrop-filter: blur(6px);
+}
+.back-btn:hover { background: rgba(255,0,212,0.18); border-color: #ff00d4; box-shadow: 0 0 18px rgba(255,0,212,0.25); }
+
+.overlay-text {
+  position: fixed; z-index: 10; pointer-events: none;
+  width: 100%; text-align: center;
+}
+</style>
+</head>
+<body>
+
+<a href="index.html" class="back-btn">&larr; Back</a>
+<canvas id="bg"></canvas>
+<canvas id="main"></canvas>
+
+<script>
+// ============================================================
+//  LOGISTIC REGRESSION — LEGENDARY ANIMATED EXPLAINER
+// ============================================================
+
+// --- CONSTANTS ---
+const MAGENTA  = '#ff00d4';
+const GREEN    = '#00ff88';
+const RED_PT   = '#ff4466';
+const GREEN_PT = '#00ff88';
+const BG       = '#060918';
+const WHITE    = '#e8eaf6';
+const GRAY     = '#6a6a8a';
+const GOLD     = '#ffc107';
+const CYAN     = '#00e5ff';
+
+// --- CANVAS SETUP ---
+const bgCanvas   = document.getElementById('bg');
+const bgCtx      = bgCanvas.getContext('2d');
+const mainCanvas = document.getElementById('main');
+const ctx        = mainCanvas.getContext('2d');
+
+let W, H, DPR;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth;  H = window.innerHeight;
+  bgCanvas.width = W * DPR;  bgCanvas.height = H * DPR;
+  mainCanvas.width = W * DPR; mainCanvas.height = H * DPR;
+  bgCanvas.style.width = W + 'px'; bgCanvas.style.height = H + 'px';
+  mainCanvas.style.width = W + 'px'; mainCanvas.style.height = H + 'px';
+  bgCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- PARTICLES (background) ---
+const particles = [];
+for (let i = 0; i < 120; i++) {
+  particles.push({
+    x: Math.random() * 2000, y: Math.random() * 1200,
+    r: Math.random() * 1.6 + 0.3,
+    vx: (Math.random() - 0.5) * 0.25,
+    vy: (Math.random() - 0.5) * 0.25,
+    alpha: Math.random() * 0.5 + 0.1,
+    pulse: Math.random() * Math.PI * 2
+  });
+}
+
+function drawParticles(t) {
+  bgCtx.clearRect(0, 0, W, H);
+  bgCtx.fillStyle = BG;
+  bgCtx.fillRect(0, 0, W, H);
+
+  // subtle grid
+  bgCtx.strokeStyle = 'rgba(255,0,212,0.025)';
+  bgCtx.lineWidth = 0.5;
+  const gs = 80;
+  for (let x = gs; x < W; x += gs) { bgCtx.beginPath(); bgCtx.moveTo(x, 0); bgCtx.lineTo(x, H); bgCtx.stroke(); }
+  for (let y = gs; y < H; y += gs) { bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(W, y); bgCtx.stroke(); }
+
+  particles.forEach(p => {
+    p.x += p.vx; p.y += p.vy;
+    if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+    if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+    const flicker = 0.5 + 0.5 * Math.sin(t * 0.001 + p.pulse);
+    const a = p.alpha * flicker;
+    bgCtx.beginPath();
+    bgCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    bgCtx.fillStyle = `rgba(255,0,212,${a * 0.6})`;
+    bgCtx.shadowColor = MAGENTA;
+    bgCtx.shadowBlur = 6;
+    bgCtx.fill();
+    bgCtx.shadowBlur = 0;
+  });
+
+  // connect nearby
+  bgCtx.lineWidth = 0.4;
+  for (let i = 0; i < particles.length; i++) {
+    for (let j = i + 1; j < particles.length; j++) {
+      const dx = particles[i].x - particles[j].x;
+      const dy = particles[i].y - particles[j].y;
+      const d = Math.sqrt(dx*dx + dy*dy);
+      if (d < 100) {
+        bgCtx.strokeStyle = `rgba(255,0,212,${0.08 * (1 - d/100)})`;
+        bgCtx.beginPath();
+        bgCtx.moveTo(particles[i].x, particles[i].y);
+        bgCtx.lineTo(particles[j].x, particles[j].y);
+        bgCtx.stroke();
+      }
+    }
+  }
+}
+
+// --- EASING ---
+function easeOut(t)    { return 1 - Math.pow(1 - t, 3); }
+function easeInOut(t)  { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2; }
+function easeOutElastic(t) {
+  if (t === 0 || t === 1) return t;
+  return Math.pow(2, -10*t) * Math.sin((t - 0.075) * (2*Math.PI)/0.3) + 1;
+}
+function easeOutBack(t) { const c = 1.70158; return 1 + (c+1)*Math.pow(t-1,3) + c*Math.pow(t-1,2); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp01(t) { return Math.max(0, Math.min(1, t)); }
+
+// --- SIGMOID ---
+function sigmoid(z) { return 1 / (1 + Math.exp(-z)); }
+
+// --- GLOW TEXT ---
+function drawGlowText(text, x, y, size, color, glow, alpha, font) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = `${font || '700'} ${size}px Orbitron`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (glow > 0) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = glow;
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+    ctx.shadowBlur = glow * 1.5;
+    ctx.fillText(text, x, y);
+  }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+function drawBodyText(text, x, y, size, color, alpha, align) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = `400 ${size}px Inter`;
+  ctx.textAlign = align || 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color || WHITE;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+function drawBoldText(text, x, y, size, color, alpha, align) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = `700 ${size}px Inter`;
+  ctx.textAlign = align || 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color || WHITE;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+// --- DRAW CIRCLE WITH GLOW ---
+function drawGlowCircle(x, y, r, color, glowSize, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = glowSize;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+// --- DRAW SIGMOID CURVE ---
+function drawSigmoidCurve(ox, oy, cw, ch, progress, lineColor, lineWidth, glowAmt) {
+  ctx.save();
+  ctx.shadowColor = lineColor;
+  ctx.shadowBlur = glowAmt || 10;
+  ctx.strokeStyle = lineColor;
+  ctx.lineWidth = lineWidth || 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  const steps = Math.floor(200 * progress);
+  for (let i = 0; i <= steps; i++) {
+    const frac = i / 200;
+    const z = (frac - 0.5) * 12;
+    const sv = sigmoid(z);
+    const px = ox + frac * cw;
+    const py = oy + ch - sv * ch;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+// --- DATA POINTS ---
+// Binary classification data: x value, class (0 or 1)
+const dataPoints = [
+  { x: 0.08, c: 0 }, { x: 0.12, c: 0 }, { x: 0.18, c: 0 },
+  { x: 0.15, c: 0 }, { x: 0.22, c: 0 }, { x: 0.25, c: 0 },
+  { x: 0.28, c: 0 }, { x: 0.30, c: 0 }, { x: 0.33, c: 0 },
+  { x: 0.35, c: 0 }, { x: 0.38, c: 0 }, { x: 0.40, c: 0 },
+  { x: 0.42, c: 0 },
+  { x: 0.55, c: 1 }, { x: 0.58, c: 1 }, { x: 0.60, c: 1 },
+  { x: 0.63, c: 1 }, { x: 0.65, c: 1 }, { x: 0.68, c: 1 },
+  { x: 0.70, c: 1 }, { x: 0.73, c: 1 }, { x: 0.78, c: 1 },
+  { x: 0.80, c: 1 }, { x: 0.85, c: 1 }, { x: 0.88, c: 1 },
+  { x: 0.92, c: 1 },
+];
+
+// Give each point a slight y-jitter for 2D visualization
+dataPoints.forEach(p => {
+  p.jy = (Math.random() - 0.5) * 0.6;
+});
+
+// --- SCENE TIMING (seconds) ---
+const SCENES = [
+  { name: 'title',       start: 0,    dur: 4.5 },
+  { name: 'binary',      start: 4.5,  dur: 6   },
+  { name: 'whyNotLinear',start: 10.5, dur: 6   },
+  { name: 'sigmoid',     start: 16.5, dur: 7   },
+  { name: 'decision',    start: 23.5, dur: 7   },
+  { name: 'probability', start: 30.5, dur: 6.5 },
+  { name: 'fadeOut',     start: 37,   dur: 2   },
+];
+const TOTAL_DURATION = 39; // seconds per loop
+
+function getSceneProgress(t, sceneIdx) {
+  const s = SCENES[sceneIdx];
+  return clamp01((t - s.start) / s.dur);
+}
+
+// ============================================================
+//  SCENE RENDERERS
+// ============================================================
+
+function renderTitle(t) {
+  const p = getSceneProgress(t, 0);
+  const fadeIn = easeOutElastic(clamp01(p * 3));
+  const subtitleIn = easeOut(clamp01((p - 0.35) * 3));
+  const glowPulse = 20 + 15 * Math.sin(t * 2.5);
+
+  // Radial glow burst behind title
+  if (fadeIn > 0.2) {
+    const burstAlpha = (fadeIn - 0.2) * 0.3;
+    const burstR = lerp(50, Math.min(400, W * 0.25), fadeIn);
+    const grad = ctx.createRadialGradient(W/2, H * 0.38, 0, W/2, H * 0.38, burstR);
+    grad.addColorStop(0, `rgba(255,0,212,${burstAlpha * 0.4})`);
+    grad.addColorStop(0.4, `rgba(255,0,212,${burstAlpha * 0.15})`);
+    grad.addColorStop(1, 'rgba(255,0,212,0)');
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // Main title
+  const titleSize = lerp(20, Math.min(82, W * 0.045), fadeIn);
+  drawGlowText('LOGISTIC REGRESSION', W/2, H * 0.38, titleSize, MAGENTA, glowPulse * fadeIn, fadeIn, '900');
+
+  // Decorative line under title
+  if (fadeIn > 0.5) {
+    const lineAlpha = (fadeIn - 0.5) * 2;
+    const lineW = lerp(0, Math.min(520, W * 0.28), lineAlpha);
+    ctx.save();
+    ctx.globalAlpha = lineAlpha * 0.8;
+    const lg = ctx.createLinearGradient(W/2 - lineW, 0, W/2 + lineW, 0);
+    lg.addColorStop(0, 'transparent');
+    lg.addColorStop(0.3, MAGENTA);
+    lg.addColorStop(0.7, MAGENTA);
+    lg.addColorStop(1, 'transparent');
+    ctx.strokeStyle = lg;
+    ctx.shadowColor = MAGENTA;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(W/2 - lineW, H * 0.38 + titleSize * 0.7);
+    ctx.lineTo(W/2 + lineW, H * 0.38 + titleSize * 0.7);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Subtitle
+  drawBodyText('From linear predictions to probabilities', W/2, H * 0.52, Math.min(28, W*0.016), GRAY, subtitleIn);
+
+  // Floating sigma symbol
+  if (subtitleIn > 0) {
+    const sigmaY = H * 0.68 + Math.sin(t * 1.5) * 8;
+    drawGlowText('\u03C3', W/2, sigmaY, Math.min(64, W*0.035), 'rgba(255,0,212,0.3)', 15, subtitleIn * 0.6, '400');
+  }
+}
+
+function renderBinaryClassification(t) {
+  const p = getSceneProgress(t, 1);
+  const fadeIn = easeOut(clamp01(p * 2.5));
+  const fadeOut = 1 - easeOut(clamp01((p - 0.85) * 6));
+  const alpha = fadeIn * fadeOut;
+
+  // Section heading
+  drawGlowText('BINARY CLASSIFICATION', W/2, H * 0.08, Math.min(36, W*0.02), MAGENTA, 10, alpha * 0.9, '700');
+
+  // Plot area
+  const plotX = W * 0.12;
+  const plotY = H * 0.22;
+  const plotW = W * 0.76;
+  const plotH = H * 0.55;
+
+  // Axes
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.6;
+  ctx.strokeStyle = GRAY;
+  ctx.lineWidth = 1.5;
+  // X axis
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY + plotH/2);
+  ctx.lineTo(plotX + plotW, plotY + plotH/2);
+  ctx.stroke();
+  // Y markers
+  ctx.fillStyle = GRAY;
+  ctx.font = '500 16px Inter';
+  ctx.textAlign = 'right';
+  ctx.fillText('1 (Pass)', plotX - 12, plotY + plotH * 0.15);
+  ctx.fillText('0 (Fail)', plotX - 12, plotY + plotH * 0.85);
+  // Dashed lines for 0 and 1
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY + plotH * 0.15);
+  ctx.lineTo(plotX + plotW, plotY + plotH * 0.15);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY + plotH * 0.85);
+  ctx.lineTo(plotX + plotW, plotY + plotH * 0.85);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Data points animate in
+  const pointProgress = easeOut(clamp01((p - 0.15) * 2.5));
+  const numShow = Math.floor(dataPoints.length * pointProgress);
+  for (let i = 0; i < numShow; i++) {
+    const dp = dataPoints[i];
+    const px = plotX + dp.x * plotW;
+    const yBase = dp.c === 1 ? plotY + plotH * 0.15 : plotY + plotH * 0.85;
+    const py = yBase + dp.jy * plotH * 0.08;
+    const color = dp.c === 1 ? GREEN_PT : RED_PT;
+    const entryT = easeOutBack(clamp01((pointProgress - i/dataPoints.length) * dataPoints.length * 0.6));
+    const rad = lerp(0, Math.min(9, W*0.005), entryT);
+    drawGlowCircle(px, py, rad, color, 10, alpha);
+  }
+
+  // Labels
+  if (pointProgress > 0.7) {
+    const labAlpha = alpha * easeOut(clamp01((pointProgress - 0.7) * 4));
+    drawBoldText('Class 0: Fail', plotX + plotW * 0.22, plotY + plotH + 40, Math.min(22, W*0.013), RED_PT, labAlpha);
+    drawBoldText('Class 1: Pass', plotX + plotW * 0.78, plotY + plotH + 40, Math.min(22, W*0.013), GREEN_PT, labAlpha);
+    drawBodyText('Study Hours \u2192', plotX + plotW/2, plotY + plotH + 75, Math.min(18, W*0.01), GRAY, labAlpha * 0.7);
+  }
+}
+
+function renderWhyNotLinear(t) {
+  const p = getSceneProgress(t, 2);
+  const fadeIn = easeOut(clamp01(p * 2));
+  const fadeOut = 1 - easeOut(clamp01((p - 0.85) * 6));
+  const alpha = fadeIn * fadeOut;
+
+  drawGlowText('WHY NOT LINEAR REGRESSION?', W/2, H * 0.08, Math.min(34, W*0.019), MAGENTA, 10, alpha * 0.9, '700');
+
+  const plotX = W * 0.12;
+  const plotY = H * 0.18;
+  const plotW = W * 0.76;
+  const plotH = H * 0.58;
+
+  // Axes
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.5;
+  ctx.strokeStyle = GRAY;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY + plotH);
+  ctx.lineTo(plotX + plotW, plotY + plotH);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY);
+  ctx.lineTo(plotX, plotY + plotH);
+  ctx.stroke();
+  // Y labels
+  ctx.fillStyle = GRAY;
+  ctx.font = '500 15px Inter';
+  ctx.textAlign = 'right';
+  ctx.fillText('1.5', plotX - 10, plotY);
+  ctx.fillText('1.0', plotX - 10, plotY + plotH * 0.25);
+  ctx.fillText('0.5', plotX - 10, plotY + plotH * 0.5);
+  ctx.fillText('0.0', plotX - 10, plotY + plotH * 0.75);
+  ctx.fillText('-0.5', plotX - 10, plotY + plotH);
+  ctx.restore();
+
+  // Data points
+  for (let i = 0; i < dataPoints.length; i++) {
+    const dp = dataPoints[i];
+    const px = plotX + dp.x * plotW;
+    const yVal = dp.c;
+    const py = plotY + plotH * 0.75 - yVal * plotH * 0.5 + dp.jy * plotH * 0.04;
+    const color = dp.c === 1 ? GREEN_PT : RED_PT;
+    drawGlowCircle(px, py, Math.min(7, W*0.004), color, 8, alpha * 0.9);
+  }
+
+  // Linear regression line — going beyond 0 and 1
+  const lineProgress = easeOut(clamp01((p - 0.2) * 2.5));
+  if (lineProgress > 0) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = GOLD;
+    ctx.shadowColor = GOLD;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const numPts = Math.floor(100 * lineProgress);
+    for (let i = 0; i <= numPts; i++) {
+      const frac = i / 100;
+      const xVal = frac;
+      const yVal = -0.3 + xVal * 1.6; // goes from -0.3 to 1.3
+      const px = plotX + frac * plotW;
+      const py = plotY + plotH * 0.75 - yVal * plotH * 0.5;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.restore();
+
+    // Problem zones: highlight where line < 0 and > 1
+    if (lineProgress > 0.8) {
+      const zoneAlpha = alpha * easeOut(clamp01((lineProgress - 0.8) * 5));
+      // Below 0 zone
+      ctx.save();
+      ctx.globalAlpha = zoneAlpha * 0.15;
+      ctx.fillStyle = RED_PT;
+      ctx.fillRect(plotX, plotY + plotH * 0.75, plotW * 0.19, plotH * 0.25);
+      ctx.restore();
+      // Above 1 zone
+      ctx.save();
+      ctx.globalAlpha = zoneAlpha * 0.15;
+      ctx.fillStyle = RED_PT;
+      ctx.fillRect(plotX + plotW * 0.81, plotY, plotW * 0.19, plotH * 0.25);
+      ctx.restore();
+
+      // Labels for problem zones
+      drawBoldText('> 1 ???', plotX + plotW * 0.91, plotY + plotH * 0.08, Math.min(20, W*0.012), RED_PT, zoneAlpha);
+      drawBoldText('< 0 ???', plotX + plotW * 0.09, plotY + plotH * 0.92, Math.min(20, W*0.012), RED_PT, zoneAlpha);
+    }
+  }
+
+  // Flash "This doesn't work!"
+  const flashProgress = clamp01((p - 0.6) * 4);
+  if (flashProgress > 0) {
+    const flash = Math.sin(t * 6) > 0 ? 1 : 0.6;
+    const flashAlpha = alpha * flashProgress * flash;
+    drawGlowText("THIS DOESN'T WORK!", W/2, H * 0.89, Math.min(38, W*0.022), RED_PT, 25, flashAlpha, '900');
+  }
+}
+
+function renderSigmoid(t) {
+  const p = getSceneProgress(t, 3);
+  const fadeIn = easeOut(clamp01(p * 2));
+  const fadeOut = 1 - easeOut(clamp01((p - 0.88) * 8));
+  const alpha = fadeIn * fadeOut;
+
+  drawGlowText('THE SIGMOID FUNCTION', W/2, H * 0.07, Math.min(36, W*0.02), MAGENTA, 10, alpha, '700');
+
+  // Plot area
+  const plotX = W * 0.18;
+  const plotY = H * 0.18;
+  const plotW = W * 0.55;
+  const plotH = H * 0.55;
+
+  // Axes
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.5;
+  ctx.strokeStyle = GRAY;
+  ctx.lineWidth = 1.5;
+  // X axis
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY + plotH / 2);
+  ctx.lineTo(plotX + plotW, plotY + plotH / 2);
+  ctx.stroke();
+  // Y axis
+  ctx.beginPath();
+  ctx.moveTo(plotX + plotW / 2, plotY - 10);
+  ctx.lineTo(plotX + plotW / 2, plotY + plotH + 10);
+  ctx.stroke();
+  // Dashed lines at 0 and 1
+  ctx.setLineDash([5, 5]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY);
+  ctx.lineTo(plotX + plotW, plotY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(plotX, plotY + plotH);
+  ctx.lineTo(plotX + plotW, plotY + plotH);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Labels
+  ctx.fillStyle = GRAY;
+  ctx.font = '500 14px Inter';
+  ctx.textAlign = 'right';
+  ctx.fillText('1.0', plotX - 10, plotY + 5);
+  ctx.fillText('0.5', plotX - 10, plotY + plotH/2 + 5);
+  ctx.fillText('0.0', plotX - 10, plotY + plotH + 5);
+  ctx.textAlign = 'center';
+  ctx.fillText('-6', plotX, plotY + plotH + 25);
+  ctx.fillText('0', plotX + plotW/2, plotY + plotH + 25);
+  ctx.fillText('6', plotX + plotW, plotY + plotH + 25);
+  ctx.fillText('z', plotX + plotW + 20, plotY + plotH/2 + 5);
+  ctx.restore();
+
+  // Draw sigmoid curve
+  const curveProgress = easeInOut(clamp01((p - 0.12) * 2));
+  drawSigmoidCurve(plotX, plotY, plotW, plotH, curveProgress, MAGENTA, 3.5, 15);
+
+  // Glow trailing dot at the end of the curve
+  if (curveProgress > 0 && curveProgress < 1) {
+    const frac = curveProgress;
+    const z = (frac - 0.5) * 12;
+    const sv = sigmoid(z);
+    const dotX = plotX + frac * plotW;
+    const dotY = plotY + plotH - sv * plotH;
+    drawGlowCircle(dotX, dotY, 6, MAGENTA, 20, alpha);
+  }
+
+  // Formula
+  const formulaIn = easeOut(clamp01((p - 0.5) * 3));
+  if (formulaIn > 0) {
+    const fAlpha = alpha * formulaIn;
+    const formulaY = H * 0.82;
+    const formulaX = W * 0.47;
+
+    // Background box
+    ctx.save();
+    ctx.globalAlpha = fAlpha * 0.3;
+    const bw = Math.min(440, W * 0.25);
+    const bh = 70;
+    ctx.fillStyle = 'rgba(255,0,212,0.08)';
+    ctx.strokeStyle = 'rgba(255,0,212,0.3)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    roundRect(ctx, formulaX - bw/2, formulaY - bh/2, bw, bh, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Render formula as a single styled expression
+    const fSize = Math.min(32, W*0.018);
+    ctx.save();
+    ctx.globalAlpha = fAlpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // sigma symbol in magenta
+    ctx.font = `700 ${fSize * 1.2}px Orbitron`;
+    ctx.fillStyle = MAGENTA;
+    ctx.shadowColor = MAGENTA;
+    ctx.shadowBlur = 12;
+    const sigX = formulaX - fSize * 5.5;
+    ctx.fillText('\u03C3(z)', sigX, formulaY);
+    ctx.shadowBlur = 0;
+    // equals and fraction
+    ctx.font = `400 ${fSize}px Inter`;
+    ctx.fillStyle = WHITE;
+    ctx.fillText('=', sigX + fSize * 2.8, formulaY);
+    // Fraction bar
+    const fracCenterX = formulaX + fSize * 0.5;
+    const barW = fSize * 5.5;
+    ctx.strokeStyle = WHITE;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(fracCenterX - barW/2, formulaY);
+    ctx.lineTo(fracCenterX + barW/2, formulaY);
+    ctx.stroke();
+    // Numerator: 1
+    ctx.font = `600 ${fSize * 0.9}px Inter`;
+    ctx.fillText('1', fracCenterX, formulaY - fSize * 0.7);
+    // Denominator: 1 + e^(-z)
+    ctx.fillText('1 + e', fracCenterX - fSize * 0.6, formulaY + fSize * 0.75);
+    // Superscript -z
+    ctx.font = `600 ${fSize * 0.65}px Inter`;
+    ctx.fillStyle = MAGENTA;
+    ctx.fillText('-z', fracCenterX + fSize * 1.1, formulaY + fSize * 0.38);
+    ctx.restore();
+  }
+
+  // "Output always between 0 and 1" callout
+  const calloutIn = easeOut(clamp01((p - 0.65) * 3));
+  if (calloutIn > 0) {
+    const cAlpha = alpha * calloutIn;
+    drawBoldText('Output is ALWAYS between 0 and 1', W * 0.47, H * 0.93, Math.min(22, W*0.013), GREEN, cAlpha);
+
+    // Animated arrows pointing to 0 and 1 bounds
+    const arrowPulse = 0.7 + 0.3 * Math.sin(t * 3);
+    ctx.save();
+    ctx.globalAlpha = cAlpha * arrowPulse * 0.6;
+    ctx.strokeStyle = GREEN;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = GREEN;
+    ctx.shadowBlur = 8;
+    // Arrow to y=1
+    const a1x = plotX - 30;
+    ctx.beginPath(); ctx.moveTo(a1x, plotY + 20); ctx.lineTo(a1x, plotY);
+    ctx.moveTo(a1x - 6, plotY + 8); ctx.lineTo(a1x, plotY); ctx.lineTo(a1x + 6, plotY + 8);
+    ctx.stroke();
+    drawBodyText('1', a1x, plotY - 12, 14, GREEN, cAlpha * arrowPulse);
+    // Arrow to y=0
+    ctx.beginPath(); ctx.moveTo(a1x, plotY + plotH - 20); ctx.lineTo(a1x, plotY + plotH);
+    ctx.moveTo(a1x - 6, plotY + plotH - 8); ctx.lineTo(a1x, plotY + plotH); ctx.lineTo(a1x + 6, plotY + plotH - 8);
+    ctx.stroke();
+    drawBodyText('0', a1x, plotY + plotH + 12, 14, GREEN, cAlpha * arrowPulse);
+    ctx.restore();
+  }
+}
+
+function renderDecisionBoundary(t) {
+  const p = getSceneProgress(t, 4);
+  const fadeIn = easeOut(clamp01(p * 2));
+  const fadeOut = 1 - easeOut(clamp01((p - 0.88) * 8));
+  const alpha = fadeIn * fadeOut;
+
+  drawGlowText('DECISION BOUNDARY', W/2, H * 0.07, Math.min(36, W*0.02), MAGENTA, 10, alpha, '700');
+
+  // Plot
+  const plotX = W * 0.15;
+  const plotY = H * 0.16;
+  const plotW = W * 0.50;
+  const plotH = H * 0.58;
+
+  // Axes
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.4;
+  ctx.strokeStyle = GRAY;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(plotX, plotY + plotH); ctx.lineTo(plotX + plotW, plotY + plotH); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(plotX, plotY); ctx.lineTo(plotX, plotY + plotH); ctx.stroke();
+  ctx.setLineDash([4,4]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.beginPath(); ctx.moveTo(plotX, plotY); ctx.lineTo(plotX + plotW, plotY); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = GRAY; ctx.font = '500 13px Inter'; ctx.textAlign = 'right';
+  ctx.fillText('1.0', plotX - 8, plotY + 4);
+  ctx.fillText('0.0', plotX - 8, plotY + plotH + 4);
+  ctx.restore();
+
+  // Full sigmoid
+  drawSigmoidCurve(plotX, plotY, plotW, plotH, 1, MAGENTA, 3, 10);
+
+  // Threshold line that slides
+  const thresholdBase = 0.5;
+  const thresholdOsc = 0.15 * Math.sin(t * 0.8);
+  const slideActive = clamp01((p - 0.4) * 2);
+  const threshold = thresholdBase + thresholdOsc * slideActive;
+  const threshY = plotY + plotH - threshold * plotH;
+
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.9;
+  ctx.strokeStyle = GOLD;
+  ctx.shadowColor = GOLD;
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.moveTo(plotX, threshY);
+  ctx.lineTo(plotX + plotW, threshY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+  ctx.restore();
+
+  drawBoldText(`Threshold: ${threshold.toFixed(2)}`, plotX + plotW + 30, threshY, Math.min(18, W*0.011), GOLD, alpha, 'left');
+
+  // Color regions
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.08;
+  ctx.fillStyle = GREEN;
+  ctx.fillRect(plotX, plotY, plotW, threshY - plotY);
+  ctx.fillStyle = RED_PT;
+  ctx.fillRect(plotX, threshY, plotW, plotY + plotH - threshY);
+  ctx.restore();
+
+  // Legend on right side
+  const legendX = W * 0.76;
+  const legendY = H * 0.32;
+  const legendAlpha = alpha * easeOut(clamp01((p - 0.2) * 3));
+
+  // Class 1 box
+  ctx.save();
+  ctx.globalAlpha = legendAlpha * 0.2;
+  ctx.fillStyle = GREEN;
+  ctx.fillRect(legendX - 10, legendY - 20, 20, 20);
+  ctx.restore();
+  drawBoldText('Class 1 (Pass)', legendX + 20, legendY - 10, Math.min(18, W*0.011), GREEN, legendAlpha, 'left');
+  drawBodyText('p(x) >= threshold', legendX + 20, legendY + 14, Math.min(14, W*0.008), GRAY, legendAlpha * 0.8, 'left');
+
+  // Class 0 box
+  ctx.save();
+  ctx.globalAlpha = legendAlpha * 0.2;
+  ctx.fillStyle = RED_PT;
+  ctx.fillRect(legendX - 10, legendY + 50, 20, 20);
+  ctx.restore();
+  drawBoldText('Class 0 (Fail)', legendX + 20, legendY + 60, Math.min(18, W*0.011), RED_PT, legendAlpha, 'left');
+  drawBodyText('p(x) < threshold', legendX + 20, legendY + 84, Math.min(14, W*0.008), GRAY, legendAlpha * 0.8, 'left');
+
+  // Animated classification indicator dots on the curve
+  if (p > 0.25) {
+    const dotAlpha = alpha * easeOut(clamp01((p - 0.25) * 3));
+    const exampleZs = [-4, -2, -0.5, 0.5, 2, 4];
+    exampleZs.forEach(z => {
+      const sv = sigmoid(z);
+      const frac = (z / 12) + 0.5;
+      const px = plotX + frac * plotW;
+      const py = plotY + plotH - sv * plotH;
+      const isClass1 = sv >= threshold;
+      const color = isClass1 ? GREEN_PT : RED_PT;
+      const pulse = 0.7 + 0.3 * Math.sin(t * 3 + z);
+      drawGlowCircle(px, py, Math.min(6, W*0.0035) * pulse, color, 10, dotAlpha * 0.9);
+    });
+  }
+}
+
+function renderProbability(t) {
+  const p = getSceneProgress(t, 5);
+  const fadeIn = easeOut(clamp01(p * 2));
+  const fadeOut = 1 - easeOut(clamp01((p - 0.88) * 8));
+  const alpha = fadeIn * fadeOut;
+
+  drawGlowText('PROBABILITY VISUALIZATION', W/2, H * 0.07, Math.min(34, W*0.019), MAGENTA, 10, alpha, '700');
+
+  // Plot area
+  const plotX = W * 0.15;
+  const plotY = H * 0.18;
+  const plotW = W * 0.70;
+  const plotH = H * 0.52;
+
+  // Axes
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.4;
+  ctx.strokeStyle = GRAY;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(plotX, plotY + plotH); ctx.lineTo(plotX + plotW, plotY + plotH); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(plotX, plotY); ctx.lineTo(plotX, plotY + plotH); ctx.stroke();
+  ctx.fillStyle = GRAY; ctx.font = '500 13px Inter'; ctx.textAlign = 'right';
+  ctx.fillText('1.0', plotX - 8, plotY + 4);
+  ctx.fillText('0.5', plotX - 8, plotY + plotH/2 + 4);
+  ctx.fillText('0.0', plotX - 8, plotY + plotH + 4);
+  ctx.setLineDash([4,4]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.beginPath(); ctx.moveTo(plotX, plotY); ctx.lineTo(plotX + plotW, plotY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(plotX, plotY + plotH/2); ctx.lineTo(plotX + plotW, plotY + plotH/2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Sigmoid
+  drawSigmoidCurve(plotX, plotY, plotW, plotH, 1, 'rgba(255,0,212,0.4)', 2, 6);
+
+  // Example data points with probability arrows
+  const examples = [
+    { z: -4, label: 'x=2h',  desc: 'Very unlikely to pass' },
+    { z: -1.5, label: 'x=4h',  desc: 'Probably fails' },
+    { z: 0,  label: 'x=5h',  desc: '50/50 chance!' },
+    { z: 1.5, label: 'x=6h',  desc: 'Probably passes' },
+    { z: 4,  label: 'x=8h',  desc: 'Very likely to pass' },
+  ];
+
+  examples.forEach((ex, i) => {
+    const delay = 0.1 + i * 0.12;
+    const exProgress = easeOutBack(clamp01((p - delay) * 2.5));
+    if (exProgress <= 0) return;
+
+    const sv = sigmoid(ex.z);
+    const frac = (ex.z / 12) + 0.5;
+    const px = plotX + frac * plotW;
+    const curveY = plotY + plotH - sv * plotH;
+    const baseY = plotY + plotH;
+    const exAlpha = alpha * exProgress;
+
+    // Vertical arrow from x-axis to curve
+    ctx.save();
+    ctx.globalAlpha = exAlpha * 0.6;
+    ctx.strokeStyle = sv >= 0.5 ? GREEN : RED_PT;
+    ctx.shadowColor = sv >= 0.5 ? GREEN : RED_PT;
+    ctx.shadowBlur = 6;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(px, baseY);
+    ctx.lineTo(px, curveY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+
+    // Point on curve
+    const color = sv >= 0.5 ? GREEN_PT : RED_PT;
+    const pulseSz = 1 + 0.2 * Math.sin(t * 3 + i);
+    drawGlowCircle(px, curveY, Math.min(8, W*0.0045) * pulseSz, color, 14, exAlpha);
+
+    // Probability label
+    const probText = `P = ${sv.toFixed(2)}`;
+    const labelY = curveY - 22;
+    drawBoldText(probText, px, labelY, Math.min(15, W*0.009), color, exAlpha);
+
+    // X label below axis
+    drawBodyText(ex.label, px, baseY + 20, Math.min(13, W*0.008), GRAY, exAlpha * 0.8);
+  });
+
+  // Description text
+  const descAlpha = alpha * easeOut(clamp01((p - 0.6) * 3));
+  drawBodyText('Each input maps to a probability on the sigmoid curve', W/2, H * 0.82, Math.min(20, W*0.012), WHITE, descAlpha * 0.9);
+  drawBodyText('The model learns WHERE to place the decision boundary', W/2, H * 0.87, Math.min(18, W*0.01), GRAY, descAlpha * 0.7);
+
+  // Animated "probability = confidence" label
+  if (descAlpha > 0.5) {
+    const confPulse = 0.8 + 0.2 * Math.sin(t * 2);
+    drawGlowText('Probability = Confidence', W/2, H * 0.94, Math.min(24, W*0.014), MAGENTA, 12, descAlpha * confPulse * 0.7, '700');
+  }
+}
+
+function renderFadeOut(t) {
+  const p = getSceneProgress(t, 6);
+  const fadeAlpha = easeOut(p);
+  // Dark overlay that fades to black before loop restart
+  ctx.save();
+  ctx.globalAlpha = fadeAlpha;
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
+  // "Loop restarting" subtle sigma glow
+  if (fadeAlpha > 0.5) {
+    const sigAlpha = (fadeAlpha - 0.5) * 2;
+    drawGlowText('\u03C3', W/2, H/2, Math.min(80, W*0.045), MAGENTA, 30, sigAlpha * 0.4, '400');
+  }
+}
+
+// --- ROUND RECT HELPER ---
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// ============================================================
+//  MAIN LOOP
+// ============================================================
+let startTime = null;
+
+function frame(timestamp) {
+  if (!startTime) startTime = timestamp;
+  const elapsed = (timestamp - startTime) / 1000;
+  const t = elapsed % TOTAL_DURATION;
+
+  drawParticles(timestamp);
+  ctx.clearRect(0, 0, W, H);
+
+  // Smooth fade-in from black at the very start of each loop
+  const loopFadeIn = easeOut(clamp01(t / 1.0));
+
+  // Determine which scenes are active and render them
+  // Each scene handles its own fade in/out
+  SCENES.forEach((scene, idx) => {
+    const sceneT = t - scene.start;
+    if (sceneT >= -0.5 && sceneT <= scene.dur + 0.5) {
+      switch(scene.name) {
+        case 'title':        renderTitle(t); break;
+        case 'binary':       renderBinaryClassification(t); break;
+        case 'whyNotLinear': renderWhyNotLinear(t); break;
+        case 'sigmoid':      renderSigmoid(t); break;
+        case 'decision':     renderDecisionBoundary(t); break;
+        case 'probability':  renderProbability(t); break;
+        case 'fadeOut':      renderFadeOut(t); break;
+      }
+    }
+  });
+
+  // Apply loop fade-in overlay
+  if (loopFadeIn < 1) {
+    ctx.save();
+    ctx.globalAlpha = 1 - loopFadeIn;
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
